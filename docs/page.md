@@ -28,13 +28,17 @@ The page stops drawing when the tab becomes hidden. It requests a frame when the
 
 Arrow keys turn the globe, plus and minus change zoom, and R resets the view when the canvas has focus. The buttons beside the greeting also open the presents. `openGift` reads the selected message and opens a standard HTML dialog.
 
-`action` applies a Blood action and refreshes the controls. `updateControls` changes the pause label and marks presents that have been opened. `switchToSimple` releases WebGPU and connects the Canvas 2D renderer.
+`action` applies a Blood action and refreshes the controls. `updateControls` changes the pause label and marks presents that have been opened.
+
+`switchToSimple` releases WebGPU and connects the Canvas 2D renderer. It returns a promise, a JavaScript value callers can wait on while work finishes. Requests made during the switch share that promise and wait for the same replacement renderer.
 
 ## Share and save
 
 `updateURL` builds the current card link and replaces the URL in the address bar. The Share button opens a dialog with that link. The Copy button uses the browser clipboard API and selects the text if clipboard access fails.
 
 The Send button appears when the browser has a share dialog. The picture button calls `makePicture`, downloads its PNG file, and releases the temporary download address.
+
+If an export from WebGPU fails, the handler waits for the Canvas renderer and calls `makePicture` once more. A second failure appears as an error message. The handler enables the picture button again after either outcome.
 
 The [sharing page](sharing.md) explains the link format. The [picture page](pictures.md) explains the image layout.
 
@@ -67,7 +71,7 @@ const giftNames = ['A memory', 'A thank-you', 'A wish'];
 const giftFields = ['memory', 'thanks', 'wish'];
 const events = new AbortController();
 const dialogOpeners = new Map();
-let core, renderer, raf = 0, lastPaint = 0, stopped = false, switching = false;
+let core, renderer, raf = 0, lastPaint = 0, stopped = false, switching = null;
 let canvasEvents;
 let currentShare = '';
 
@@ -203,10 +207,10 @@ function bindCanvas() {
     else if (event.key.toLowerCase() === 'r') { event.preventDefault(); action(3); }
   });
 }
-async function switchToSimple() {
-  if (switching || stopped || renderer?.kind === 'simple') return;
-  switching = true;
-  try {
+function switchToSimple() {
+  if (switching) return switching;
+  if (stopped || renderer?.kind === 'simple') return Promise.resolve();
+  switching = (async () => {
     const canvas = renderer.canvas;
     renderer.destroy();
     renderer = await createRenderer(canvas, core, { simple: true });
@@ -214,7 +218,8 @@ async function switchToSimple() {
     $('simple-view').textContent = 'Simpler scene on';
     $('simple-view').disabled = true;
     requestPaint();
-  } finally { switching = false; }
+  })().finally(() => { switching = null; });
+  return switching;
 }
 async function updateURL(card) {
   const url = await shareURL(card);
@@ -288,7 +293,14 @@ async function start() {
     const button = $('save-picture');
     button.disabled = true;
     try {
-      const blob = await makePicture(renderer, core.card);
+      const drawing = renderer;
+      let blob;
+      try { blob = await makePicture(drawing, core.card); }
+      catch (error) {
+        if (drawing.kind !== 'webgpu') throw error;
+        await switchToSimple();
+        blob = await makePicture(renderer, core.card);
+      }
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a'); link.href = url; link.download = 'christmas-2026.png'; link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);

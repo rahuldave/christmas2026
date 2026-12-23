@@ -8,6 +8,8 @@ title: Save the card as a picture
 
 `makePicture` calls the renderer's `capture` method. The WebGPU path draws a fresh frame and waits for the graphics card to finish. The Canvas path draws the current illustration. Both return an image that the exporter can place on another canvas.
 
+If picture export fails while using WebGPU, the page switches to the simpler Canvas scene and retries once. Switching renderers keeps the card's text and scene choices in Blood. The downloaded picture shows the simpler illustration. If the retry fails too, the page reports the error and enables the picture button again.
+
 The exporter closes the image in a `finally` block after use. The page also releases the temporary URL used for downloading the PNG.
 
 ## Lay out the letter

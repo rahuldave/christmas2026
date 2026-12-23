@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-23T18:41:24.929Z",
+  "checkedAt": "2026-12-23T18:49:31.247Z",
   "platform": "darwin 24.2.0 arm64",
   "compiler": "blood 0.0.19 (#54f5e63e, store vintage #c0ae8ad1)",
   "wasm": {
@@ -38,6 +38,8 @@
       "Malformed card links show a useful message",
       "No uncaptured GPU errors",
       "A running WebGPU scene can switch to Canvas and release its resources",
+      "recovered exports a rendered PNG card",
+      "A GPU lost during picture export retries with Canvas and preserves every message",
       "The guide lab controls the real Blood camera, snow and lights",
       "The guide lab resumes the same scene clock",
       "Code guide page opens: build.html",
@@ -94,6 +96,7 @@
       "max": 0,
       "pixels": 64
     },
+    "pictureLossRecovery": true,
     "errors": []
   }
 }

@@ -9,7 +9,7 @@ const giftNames = ['A memory', 'A thank-you', 'A wish'];
 const giftFields = ['memory', 'thanks', 'wish'];
 const events = new AbortController();
 const dialogOpeners = new Map();
-let core, renderer, raf = 0, lastPaint = 0, stopped = false, switching = false;
+let core, renderer, raf = 0, lastPaint = 0, stopped = false, switching = null;
 let canvasEvents;
 let currentShare = '';
 
@@ -145,10 +145,10 @@ function bindCanvas() {
     else if (event.key.toLowerCase() === 'r') { event.preventDefault(); action(3); }
   });
 }
-async function switchToSimple() {
-  if (switching || stopped || renderer?.kind === 'simple') return;
-  switching = true;
-  try {
+function switchToSimple() {
+  if (switching) return switching;
+  if (stopped || renderer?.kind === 'simple') return Promise.resolve();
+  switching = (async () => {
     const canvas = renderer.canvas;
     renderer.destroy();
     renderer = await createRenderer(canvas, core, { simple: true });
@@ -156,7 +156,8 @@ async function switchToSimple() {
     $('simple-view').textContent = 'Simpler scene on';
     $('simple-view').disabled = true;
     requestPaint();
-  } finally { switching = false; }
+  })().finally(() => { switching = null; });
+  return switching;
 }
 async function updateURL(card) {
   const url = await shareURL(card);
@@ -230,7 +231,14 @@ async function start() {
     const button = $('save-picture');
     button.disabled = true;
     try {
-      const blob = await makePicture(renderer, core.card);
+      const drawing = renderer;
+      let blob;
+      try { blob = await makePicture(drawing, core.card); }
+      catch (error) {
+        if (drawing.kind !== 'webgpu') throw error;
+        await switchToSimple();
+        blob = await makePicture(renderer, core.card);
+      }
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a'); link.href = url; link.download = 'christmas-2026.png'; link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);

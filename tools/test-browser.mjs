@@ -208,6 +208,34 @@ try {
     await page.waitForFunction(() => christmasApp.snapshot().renderer === 'simple');
     check(true, 'A running WebGPU scene can switch to Canvas and release its resources');
 
+    const lossPage = await context.newPage();
+    lossPage.on('pageerror', error => errors.push(error.message));
+    await lossPage.addInitScript(() => {
+      if (typeof GPUAdapter === 'undefined') return;
+      const request = GPUAdapter.prototype.requestDevice;
+      GPUAdapter.prototype.requestDevice = async function (...args) {
+        const device = await request.apply(this, args);
+        window.pictureTestDevice = device;
+        return device;
+      };
+    });
+    await ready(lossPage, link);
+    if ((await lossPage.evaluate(() => christmasApp.snapshot().renderer)) === 'webgpu') {
+      await lossPage.evaluate(() => {
+        const device = window.pictureTestDevice;
+        device.queue.onSubmittedWorkDone = () => {
+          device.destroy();
+          return Promise.reject(Error('Forced device loss during picture export'));
+        };
+      });
+      await savePicture(lossPage, 'recovered');
+      assert.deepEqual(await lossPage.evaluate(() => christmasApp.snapshot().card), card);
+      check((await lossPage.evaluate(() => christmasApp.snapshot().renderer)) === 'simple',
+        'A GPU lost during picture export retries with Canvas and preserves every message');
+      report.pictureLossRecovery = true;
+    }
+    await lossPage.close();
+
     const lab = await context.newPage(); lab.on('pageerror', error => errors.push(error.message));
     await lab.goto(base + 'lab/');
     await lab.waitForFunction(() => document.body.dataset.ready === 'true');

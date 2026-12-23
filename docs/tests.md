@@ -420,6 +420,8 @@ The recipient page reads all three messages from the link. The tests also exerci
 
 When WebGPU is available, the suite renders an 8 by 8 image on the graphics card. It reads the pixels back and compares them with Blood's CPU reference image. The comparison uses the same shader, settings, seed, and time.
 
+With WebGPU available, the suite deliberately stops the graphics device while PNG capture waits for its work to finish. It then checks the downloaded PNG and the switch to Canvas. It also confirms that every card field matches its value before capture.
+
 The Mac browser checks require the real WebGPU drawing path. The verified local run used Google Chrome; the [setup page](run.md#run-the-checks) explains how to reproduce it. A small image comparison cannot prove that every pixel matches at every resolution. Screenshots and interaction checks cover the larger scene too.
 
 The browser suite saves `build/browser-results.json` and screenshots under `build/`. The full verification publishes a report as `verification.json` beside the app. The report identifies the tested browser engines and operating system.
@@ -635,6 +637,34 @@ try {
     await page.getByRole('button', { name: 'Simpler scene', exact: true }).click();
     await page.waitForFunction(() => christmasApp.snapshot().renderer === 'simple');
     check(true, 'A running WebGPU scene can switch to Canvas and release its resources');
+
+    const lossPage = await context.newPage();
+    lossPage.on('pageerror', error => errors.push(error.message));
+    await lossPage.addInitScript(() => {
+      if (typeof GPUAdapter === 'undefined') return;
+      const request = GPUAdapter.prototype.requestDevice;
+      GPUAdapter.prototype.requestDevice = async function (...args) {
+        const device = await request.apply(this, args);
+        window.pictureTestDevice = device;
+        return device;
+      };
+    });
+    await ready(lossPage, link);
+    if ((await lossPage.evaluate(() => christmasApp.snapshot().renderer)) === 'webgpu') {
+      await lossPage.evaluate(() => {
+        const device = window.pictureTestDevice;
+        device.queue.onSubmittedWorkDone = () => {
+          device.destroy();
+          return Promise.reject(Error('Forced device loss during picture export'));
+        };
+      });
+      await savePicture(lossPage, 'recovered');
+      assert.deepEqual(await lossPage.evaluate(() => christmasApp.snapshot().card), card);
+      check((await lossPage.evaluate(() => christmasApp.snapshot().renderer)) === 'simple',
+        'A GPU lost during picture export retries with Canvas and preserves every message');
+      report.pictureLossRecovery = true;
+    }
+    await lossPage.close();
 
     const lab = await context.newPage(); lab.on('pageerror', error => errors.push(error.message));
     await lab.goto(base + 'lab/');
