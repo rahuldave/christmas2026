@@ -1,0 +1,271 @@
+import { openBlood } from './blood.js';
+import { createRenderer } from './renderer.js';
+import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js';
+import { makePicture } from './picture.js';
+
+const $ = id => document.getElementById(id);
+const form = $('editor-form');
+const giftNames = ['A memory', 'A thank-you', 'A wish'];
+const giftFields = ['memory', 'thanks', 'wish'];
+const events = new AbortController();
+const dialogOpeners = new Map();
+let core, renderer, raf = 0, lastPaint = 0, stopped = false, switching = false;
+let canvasEvents;
+let currentShare = '';
+
+function listen(node, type, fn, options = {}) {
+  node.addEventListener(type, fn, { ...options, signal: events.signal });
+}
+function report(message, error = false) {
+  $('status').textContent = message;
+  $('status').dataset.error = String(error);
+}
+function showDialog(id, opener = document.activeElement) {
+  if (!$(id).open) { dialogOpeners.set(id, opener); $(id).showModal(); }
+}
+function fillLetter(card) {
+  $('recipient').textContent = card.recipient;
+  $('sender').textContent = card.sender;
+  $('greeting').textContent = card.greeting || 'Wishing you a peaceful Christmas.';
+  document.title = `A little Christmas for ${card.recipient} · 2026`;
+}
+function updateCounts() {
+  for (const [name, max] of Object.entries(TEXT_LIMITS)) {
+    const input = form.elements[name];
+    const count = Array.from(input.value.normalize('NFC')).length;
+    input.setCustomValidity(count > max ? `Keep this to ${max} characters.` : '');
+    const label = form.querySelector(`[data-count="${name}"]`);
+    if (label) { label.textContent = `${count} / ${max}`; label.dataset.invalid = String(count > max); }
+  }
+}
+function fillForm() {
+  const card = core.card;
+  for (const key of Object.keys(TEXT_LIMITS)) form.elements[key].value = card[key];
+  form.elements.palette.value = String(card.palette);
+  form.elements.snow.value = String(Math.round(card.snow * 100));
+  form.elements.lights.checked = card.lights;
+  $('editor-error').textContent = '';
+  updateCounts();
+}
+function formCard() {
+  const card = core.card;
+  for (const key of Object.keys(TEXT_LIMITS)) card[key] = form.elements[key].value.normalize('NFC');
+  card.palette = Number(form.elements.palette.value);
+  card.snow = Number(form.elements.snow.value) / 100;
+  card.lights = form.elements.lights.checked;
+  return validateCard(card);
+}
+function updateControls() {
+  const state = core.snapshot();
+  $('motion').setAttribute('aria-pressed', String(state.paused));
+  document.querySelector('[data-motion-label]').textContent = state.paused ? 'Resume snow' : 'Pause snow';
+  for (const button of document.querySelectorAll('[data-gift]')) {
+    const i = Number(button.dataset.gift);
+    const opened = !!(state.opened & (1 << i));
+    button.dataset.opened = String(opened);
+    button.querySelector('small').textContent = opened ? 'READ AGAIN' : 'OPEN ME';
+  }
+}
+function requestPaint() {
+  if (!raf && !stopped && !document.hidden) raf = requestAnimationFrame(paint);
+}
+function paint(now) {
+  raf = 0;
+  if (stopped || !renderer) return;
+  if (now - lastPaint < 30 && !core.snapshot().paused) { requestPaint(); return; }
+  try {
+    renderer.draw(now / 1000);
+    lastPaint = now;
+    renderer.canvas.dataset.ready = 'true';
+    renderer.canvas.dataset.renderer = renderer.kind;
+    if (!core.snapshot().paused) requestPaint();
+  } catch (error) {
+    if (renderer.kind === 'webgpu') switchToSimple();
+    else report('The scene stopped drawing. Reload the page to try again.', true);
+  }
+}
+function action(kind, value = 0) {
+  if (!core || stopped) return;
+  core.action(kind, value);
+  updateControls(); requestPaint();
+}
+function openGift(i, opener = renderer?.canvas) {
+  if (!core) return;
+  action(5 + i);
+  $('gift-title').textContent = giftNames[i];
+  $('gift-message').textContent = core.card[giftFields[i]] || 'A little love, just for you.';
+  showDialog('gift-dialog', opener);
+}
+function bindCanvas() {
+  canvasEvents?.abort();
+  canvasEvents = new AbortController();
+  const canvas = renderer.canvas;
+  const on = (event, fn, options = {}) => canvas.addEventListener(event, fn, { ...options, signal: canvasEvents.signal });
+  let pointer = null;
+  function local(event) {
+    const box = canvas.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top, width: box.width, height: box.height };
+  }
+  on('pointerdown', event => {
+    if (event.button !== 0 || pointer !== null) return;
+    pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, moved: false };
+    canvas.setPointerCapture(event.pointerId);
+    canvas.classList.add('dragging');
+  });
+  on('pointermove', event => {
+    if (!pointer || pointer.id !== event.pointerId) return;
+    const box = canvas.getBoundingClientRect();
+    const distance = Math.hypot(event.clientX - pointer.startX, event.clientY - pointer.startY);
+    if (distance > 6) pointer.moved = true;
+    if (pointer.moved) {
+      core.drag((event.clientX - pointer.x) / box.width, (event.clientY - pointer.y) / box.height);
+      requestPaint();
+    }
+    pointer.x = event.clientX; pointer.y = event.clientY;
+  });
+  function release(event, cancelled = false) {
+    if (!pointer || pointer.id !== event.pointerId) return;
+    const wasClick = !pointer.moved && !cancelled;
+    pointer = null; canvas.classList.remove('dragging');
+    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    if (wasClick) {
+      const p = local(event);
+      const i = core.pick(p.x, p.y, p.width, p.height);
+      if (i) openGift(i - 1);
+    }
+  }
+  on('pointerup', event => release(event));
+  on('pointercancel', event => release(event, true));
+  on('lostpointercapture', event => release(event, true));
+  on('keydown', event => {
+    const moves = { ArrowLeft: [-0.035, 0], ArrowRight: [0.035, 0], ArrowUp: [0, -0.04], ArrowDown: [0, 0.04] };
+    if (moves[event.key]) { event.preventDefault(); core.drag(...moves[event.key]); requestPaint(); }
+    else if (event.key === '+' || event.key === '=') { event.preventDefault(); action(8, 0.05); }
+    else if (event.key === '-') { event.preventDefault(); action(8, -0.05); }
+    else if (event.key.toLowerCase() === 'r') { event.preventDefault(); action(3); }
+  });
+}
+async function switchToSimple() {
+  if (switching || stopped || renderer?.kind === 'simple') return;
+  switching = true;
+  try {
+    const canvas = renderer.canvas;
+    renderer.destroy();
+    renderer = await createRenderer(canvas, core, { simple: true });
+    bindCanvas();
+    $('simple-view').textContent = 'Simpler scene on';
+    $('simple-view').disabled = true;
+    requestPaint();
+  } finally { switching = false; }
+}
+async function updateURL(card) {
+  const url = await shareURL(card);
+  history.replaceState(null, '', url);
+  return url;
+}
+async function start() {
+  core = await openBlood({ reduced: matchMedia('(prefers-reduced-motion: reduce)').matches });
+  let incoming;
+  try { incoming = await decodeCard(location.hash); }
+  catch (error) { report(`That card link could not be read. ${error.message} You can still make a new card.`, true); }
+  if (incoming) core.setCard(incoming);
+  fillLetter(core.card);
+  renderer = await createRenderer($('globe'), core, {
+    simple: new URLSearchParams(location.search).get('view') === 'simple', onLost: () => switchToSimple(),
+  });
+  if (renderer.kind === 'simple') { $('simple-view').textContent = 'Simpler scene on'; $('simple-view').disabled = true; }
+  bindCanvas(); updateControls();
+  $('scene-loading').hidden = true;
+  document.body.dataset.ready = 'true';
+  requestPaint();
+
+  listen($('edit-card'), 'click', () => { fillForm(); showDialog('editor-dialog', $('edit-card')); });
+  listen(form, 'input', updateCounts);
+  listen(form, 'submit', async event => {
+    event.preventDefault();
+    try {
+      const card = formCard();
+      core.setCard(card); fillLetter(card);
+      await updateURL(core.card);
+      $('editor-dialog').close(); requestPaint();
+      report('Your card is ready. Share it with someone lovely.');
+    } catch (error) { $('editor-error').textContent = error.message; }
+  });
+  for (const button of document.querySelectorAll('[data-close]')) listen(button, 'click', () => $(button.dataset.close).close());
+  for (const dialog of document.querySelectorAll('dialog')) listen(dialog, 'close', () => {
+    const opener = dialogOpeners.get(dialog.id);
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    dialogOpeners.delete(dialog.id);
+  });
+  for (const button of document.querySelectorAll('[data-gift]')) listen(button, 'click', () => openGift(Number(button.dataset.gift), button));
+  listen($('shake'), 'click', () => { action(1); report('A little more snow, a little more wonder.'); });
+  listen($('motion'), 'click', () => action(2));
+  listen($('reset-view'), 'click', () => action(3));
+  listen($('simple-view'), 'click', switchToSimple);
+  listen($('share-card'), 'click', async () => {
+    try {
+      currentShare = await updateURL(core.card);
+      $('share-url').value = currentShare;
+      $('share-result').textContent = '';
+      $('copy-link').textContent = 'Copy the link ↗';
+      $('send-card').hidden = typeof navigator.share !== 'function';
+      showDialog('share-dialog', $('share-card'));
+    } catch (error) { report(error.message, true); }
+  });
+  listen($('copy-link'), 'click', async () => {
+    try {
+      await navigator.clipboard.writeText(currentShare);
+      $('copy-link').textContent = 'Link copied ✓';
+      $('share-result').textContent = 'Paste it into a message to send your card.';
+    } catch {
+      $('share-url').focus(); $('share-url').select();
+      $('share-result').textContent = 'Copy the selected link, then paste it into your message.';
+    }
+  });
+  listen($('send-card'), 'click', async () => {
+    try { await navigator.share({ title: `A little Christmas for ${core.card.recipient}`, url: currentShare }); }
+    catch (error) { if (error.name !== 'AbortError') $('share-result').textContent = 'Copy the link above to send your card.'; }
+  });
+  listen($('save-picture'), 'click', async () => {
+    const button = $('save-picture');
+    button.disabled = true;
+    try {
+      const blob = await makePicture(renderer, core.card);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a'); link.href = url; link.download = 'christmas-2026.png'; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      report('Your Christmas picture is ready.');
+    } catch (error) { report(error.message, true); }
+    finally { button.disabled = false; }
+  });
+  listen(window, 'resize', requestPaint);
+  listen(document, 'visibilitychange', () => {
+    if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
+    else requestPaint();
+  });
+  listen(window, 'hashchange', async () => {
+    try {
+      const card = await decodeCard(location.hash);
+      if (card) { core.setCard(card); fillLetter(core.card); requestPaint(); report('Your Christmas card is open.'); }
+    } catch (error) { report(error.message, true); }
+  });
+  listen(window, 'pagehide', event => {
+    cancelAnimationFrame(raf); raf = 0;
+    if (!event.persisted) {
+      stopped = true; events.abort(); canvasEvents?.abort(); renderer.destroy(); core.close();
+    }
+  });
+  listen(window, 'pageshow', event => { if (event.persisted) requestPaint(); });
+  // A read-only inspection surface for the guide and browser regression tests.
+  window.christmasApp = Object.freeze({
+    snapshot: () => ({ ...core.snapshot(), card: core.card, renderer: renderer.kind, errors: [...renderer.validationErrors], memoryBytes: core.memoryBytes }),
+    giftPoint: i => { const box = renderer.canvas.getBoundingClientRect(); return core.giftPoint(i, box.width, box.height); },
+  });
+}
+
+start().catch(error => {
+  $('scene-loading').hidden = true;
+  report(`${error.message} Reload the page to try again.`, true);
+  renderer?.destroy(); core?.close();
+  document.body.dataset.ready = 'error';
+});

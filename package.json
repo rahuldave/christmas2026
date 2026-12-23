@@ -1,0 +1,15 @@
+{
+  "name": "christmas2026",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "node tools/test-browser.mjs",
+    "docs": "uvx --from smalldocs==0.5.13 smalldocs render docs --strict",
+    "site": "node tools/site.mjs",
+    "verify": "node tools/verify.mjs"
+  },
+  "devDependencies": { "playwright": "1.66.1" }
+}

@@ -1,0 +1,60 @@
+project:
+  type: website
+  output-dir: _site
+  render:
+    - index.md
+    - run.md
+    - model.md
+    - wasm.md
+    - shader.md
+    - renderer.md
+    - fallback.md
+    - page.md
+    - sharing.md
+    - pictures.md
+    - build.md
+    - tests.md
+    - reference.md
+  pre-render:
+    - node ../tools/docs.mjs
+  resources:
+    - "assets/**"
+    - "source/**"
+
+website:
+  title: A little Christmas
+  description: Learn how a Blood program, WebAssembly, and a shader make a Christmas card that travels in a link.
+  site-url: https://rahuldave.com/christmas2026/learn/
+  favicon: assets/globe.svg
+  repo-url: https://github.com/rahuldave/christmas2026
+  page-navigation: true
+  navbar:
+    left:
+      - href: index.md
+        text: The code guide
+      - href: https://rahuldave.com/christmas2026/
+        text: Open the card
+  sidebar:
+    style: floating
+    contents:
+      - index.md
+      - run.md
+      - model.md
+      - wasm.md
+      - shader.md
+      - renderer.md
+      - fallback.md
+      - page.md
+      - sharing.md
+      - pictures.md
+      - build.md
+      - tests.md
+      - reference.md
+  page-footer:
+    left: Blood 0.0.19
+    right: Built with Smalldocs
+
+theme: folio
+toc: true
+code-copy: true
+css: assets/guide.css

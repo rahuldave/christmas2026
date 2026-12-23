@@ -1,0 +1,6 @@
+.parcel { display: block; position: relative; width: 33px; height: 28px; margin-top: 5px; border-radius: 1px; box-shadow: inset -7px 0 #0002, 2px 4px 8px #0002; }
+.parcel::before { content: ''; position: absolute; width: 37px; height: 7px; top: -3px; left: -2px; background: inherit; box-shadow: inset -7px 0 #0002; border-radius: 1px; }
+.parcel::after { content: ''; position: absolute; left: 14px; top: -3px; height: 31px; width: 5px; background: #ddc184; }
+.parcel i::before, .parcel i::after { content: ''; position: absolute; height: 8px; width: 12px; border: 2px solid #ddc184; border-radius: 65% 65% 20% 20%; top: -10px; z-index: 1; }
+.parcel i::before { left: 5px; transform: rotate(20deg); }.parcel i::after { right: 5px; transform: rotate(-20deg); }
+.parcel-red { background: #aa5659; }.parcel-gold { background: #c4a666; }.parcel-green { background: #4a7768; }

@@ -1,0 +1,200 @@
+namespace christmas
+
+test "default card is valid" {
+    let c = default_card()
+    assert valid_card(c)
+    assert c.lights
+    assert c.palette == 0
+}
+
+test "card text limits count Unicode characters" {
+    assert text_fits("雪🎄", 2)
+    assert !text_fits("雪🎄", 1)
+    let c = default_card()
+    c.recipient = "  "
+    assert !valid_card(c)
+    c.recipient = "雪"
+    assert valid_card(c)
+    c.greeting = std.text.join(["a" for _i in 0..281], "")
+    assert !valid_card(c)
+}
+
+test "card choices reject invalid numbers" {
+    let c = default_card()
+    c.palette = 3
+    assert !valid_card(c)
+    c.palette = 1
+    c.snow = std.f32.NAN
+    assert !valid_card(c)
+    c.snow = 1.01
+    assert !valid_card(c)
+    c.snow = 0.0
+    c.seed = 65536
+    assert !valid_card(c)
+    c.seed = 65535
+    assert valid_card(c)
+}
+
+test "drag wraps yaw and limits pitch" {
+    let s = Scene.new(false)?
+    for _i in 0..50 { s.drag(0.9, 1.0) }
+    assert s.yaw >= -std.f32.PI && s.yaw <= std.f32.PI
+    assert s.pitch == 0.75
+    s.drag(0.0, -1.0)
+    assert s.pitch == 0.08
+    let yaw = s.yaw
+    s.drag(std.f32.NAN, 0.3)
+    assert s.yaw == yaw
+}
+
+test "clock ignores backwards and non finite timestamps" {
+    let s = Scene.new(false)?
+    s.advance(10.0)
+    assert s.time == 0.0
+    s.advance(10.05)
+    let first = s.time
+    assert first > 0.04 && first < 0.06
+    s.advance(9.0)
+    s.advance(std.f32.NAN)
+    assert s.time == first
+    s.advance(100.0)
+    assert s.time < 0.16
+}
+
+test "pause stops time and shake decay" {
+    let s = Scene.new(true)?
+    s.shake = 0.8
+    s.advance(0.0)
+    s.advance(0.1)
+    assert s.time == 0.0 && s.shake == 0.8
+    assert s.act(2, 0.0)
+    s.advance(0.2)
+    assert s.time > 0.09 && s.shake < 0.8
+}
+
+test "shake is an explicit request for motion" {
+    let s = Scene.new(true)?
+    assert s.act(1, 0.0)
+    assert s.shake == 1.0 && !s.paused
+    s.advance(0.0)
+    for i in 1..61 { s.advance(i.to_f32() * 0.1) }
+    assert s.shake == 0.0
+}
+
+test "gift actions are independent and idempotent" {
+    let s = Scene.new(false)?
+    assert s.act(5, 0.0)
+    assert s.act(5, 0.0)
+    assert s.opened == 1
+    assert s.act(7, 0.0)
+    assert s.opened == 5
+    assert s.act(6, 0.0)
+    assert s.opened == 7
+    assert !s.act(99, 0.0)
+}
+
+test "zoom and reset keep a usable view" {
+    let s = Scene.new(false)?
+    assert s.act(8, 100.0)
+    assert s.zoom == 1.3
+    assert s.act(8, -100.0)
+    assert s.zoom == 0.8
+    assert !s.act(8, std.f32.NAN)
+    s.drag(0.2, 0.2)
+    assert s.act(3, 0.0)
+    assert s.yaw == -0.16 && s.pitch == 0.23 && s.zoom == 1.0
+}
+
+test "camera basis is orthonormal" {
+    let c = camera(-0.16, 0.23, 1.0)
+    assert (c.forward.length() - 1.0).abs() < 0.00001
+    assert (c.up.length() - 1.0).abs() < 0.00001
+    assert c.forward.dot(c.right).abs() < 0.00001
+    assert c.right.dot(c.up).abs() < 0.00001
+}
+
+test "ray box handles a parallel ray" {
+    let size = math.Vec3.splat(1.0)
+    let center = math.Vec3.ZERO
+    assert box_hit(math.Vec3.new(0.0, 0.0, 3.0), math.Vec3.NEG_Z, center, size) == 2.0
+    assert box_hit(math.Vec3.new(3.0, 0.0, 3.0), math.Vec3.NEG_Z, center, size) == 100.0
+}
+
+test "gift projection and picking agree" {
+    let s = Scene.new(false)?
+    for i in 0u32..3u32 {
+        let p = project(s, i, 900.0, 700.0)
+        assert pick(s, p.x, p.y, 900.0, 700.0) == i + 1
+    }
+    assert pick(s, -1.0, 10.0, 900.0, 700.0) == 0
+    assert pick(s, 450.0, 350.0, 0.0, 700.0) == 0
+    assert pick(s, std.f32.NAN, 1.0, 900.0, 700.0) == 0
+}
+
+test "particles stay finite and repeat for one seed" {
+    for i in 0u32..96u32 {
+        let p = snow_position(i, 12.0, 0.7, 26)
+        assert p.is_finite()
+        assert p.y >= 0.0 && p.y < 1.0
+        assert p == snow_position(i, 12.0, 0.7, 26)
+    }
+}
+
+test "tree blocks a present on the far side" {
+    let s = Scene.new(false)?
+    s.yaw = std.f32.PI
+    let p = project(s, 0, 900.0, 700.0)
+    assert pick(s, p.x, p.y, 900.0, 700.0) == 0
+}
+
+test "scene shader has the agreed data layout" {
+    let s = Scene.new(false)?
+    assert s.shader.schema.params.len() == 8
+    assert s.shader.schema.size == 32
+    assert shader.pack_params(s.shader.schema, s.param_values()).len() == 32
+    assert s.shader.wgsl.contains("fn shader_fs")
+    assert s.shader.msl()?.contains("shader_fs")
+}
+
+test "card JSON round trip keeps all messages" {
+    let a = default_card()
+    a.recipient = "世界 🎄"
+    a.memory = "A snowy walk.\nAnd a warm drink."
+    let b = std.json.decode<Card>(std.json.encode(a))?
+    assert b.recipient == a.recipient && b.memory == a.memory && b.wish == a.wish
+    assert valid_card(b)
+}
+
+test "exported handles reject closed cards" {
+    let h = open_card(false)
+    assert h != 0
+    assert scene_action(h, 5, 0.0)
+    assert close_card(h)
+    assert !close_card(h)
+    assert !scene_action(h, 1, 0.0)
+    assert !scene_drag(h, 0.2, 0.1)
+    assert scene_pick(h, 1.0, 1.0, 100.0, 100.0) == 0
+}
+
+test "invalid card input leaves the current card intact" {
+    let h = open_card(false)
+    defer { let _ = close_card(h) }
+    let bad = std.bytes.of_str("{broken}")
+    assert set_card(h, bad) == 1
+    let c = default_card()
+    c.palette = 4
+    assert set_card(h, std.bytes.of_str(std.json.encode(c))) == 1
+    c.palette = 2
+    assert set_card(h, std.bytes.of_str(std.json.encode(c))) == 0
+}
+
+test "short output buffers are refused" {
+    let h = open_card(false)
+    defer { let _ = close_card(h) }
+    let bytes: Vec<u8> = [0u8 for _i in 0..8]
+    let empty: Vec<u8> = []
+    let floats: Vec<f32> = [0.0 for _i in 0..2]
+    assert scene_frame(h, 1.0, 100, 100, 1.0, mut bytes, mut empty) == 3
+    assert scene_snapshot(h, mut floats) == 0
+    assert read_card(h, mut bytes) == 0
+}

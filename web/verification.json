@@ -1,0 +1,99 @@
+{
+  "checkedAt": "2026-12-23T18:17:57.703Z",
+  "platform": "darwin 24.2.0 arm64",
+  "compiler": "blood 0.0.19 (#54f5e63e, store vintage #c0ae8ad1)",
+  "wasm": {
+    "bytes": 520399,
+    "sha256": "e1184c3fe91e1902e54877a47019c9282bbef513aa75fca643b1b83b7f62461a"
+  },
+  "blood": [
+    "fresh native tests",
+    "check",
+    "lint",
+    "native preparation program",
+    "Wasm build"
+  ],
+  "javascript": "node --test tests/*.test.mjs",
+  "browsers": {
+    "checks": [
+      "Native Chrome uses the real WebGPU scene",
+      "Reduced motion starts with snow paused",
+      "Actual GPU agrees with Blood CPU reference: mean 0.000, max 0",
+      "Dragging turns the actual Blood camera",
+      "Reset restores the camera",
+      "Keyboard controls turn and zoom the globe",
+      "Clicking a 3D present opens its message",
+      "Shake starts the snowfall",
+      "Pause freezes the scene clock",
+      "Editor changes messages, theme, snow and lights in Blood",
+      "Share link preserves the GitHub Pages project path",
+      "Copy button writes the actual card link",
+      "webgpu exports a rendered PNG card",
+      "A fresh recipient opens every message from the URL",
+      "Canvas fallback runs with real Blood Wasm",
+      "simple exports a rendered PNG card",
+      "long-text exports a rendered PNG card",
+      "Picture layout grows to include maximum-length Unicode names and greeting",
+      "Shared messages are displayed as text, including HTML-shaped input",
+      "Malformed card links show a useful message",
+      "No uncaptured GPU errors",
+      "A running WebGPU scene can switch to Canvas and release its resources",
+      "The guide lab controls the real Blood camera, snow and lights",
+      "The guide lab resumes the same scene clock",
+      "Code guide page opens: build.html",
+      "Code guide page opens: fallback.html",
+      "Code guide page opens: index.html",
+      "Code guide page opens: model.html",
+      "Code guide page opens: page.html",
+      "Code guide page opens: pictures.html",
+      "Code guide page opens: reference.html",
+      "Code guide page opens: renderer.html",
+      "Code guide page opens: run.html",
+      "Code guide page opens: shader.html",
+      "Code guide page opens: sharing.html",
+      "Code guide page opens: tests.html",
+      "Code guide page opens: wasm.html",
+      "The guide embeds and controls the real compiled Blood scene",
+      "Phone layout keeps the card editor available",
+      "Phone layout has no horizontal overflow",
+      "Touch dragging turns the globe",
+      "Touch opens the presents",
+      "Closing a present restores focus to the button that opened it",
+      "firefox default and simple scenes load shared cards, open gifts and edit a new card",
+      "webkit default and simple scenes load shared cards, open gifts and edit a new card"
+    ],
+    "engines": [
+      {
+        "engine": "chromium",
+        "version": "159.0.8154.113",
+        "renderer": "webgpu"
+      },
+      {
+        "engine": "firefox",
+        "version": "162.0.1",
+        "renderer": "simple",
+        "fallback": true
+      },
+      {
+        "engine": "webkit",
+        "version": "27.2",
+        "renderer": "simple",
+        "fallback": true
+      }
+    ],
+    "screenshots": [
+      "desktop.png",
+      "edited-card.png",
+      "simple-scene.png",
+      "code-guide.png",
+      "mobile.png"
+    ],
+    "target": "local site at /christmas2026/",
+    "gpuReference": {
+      "mean": 0,
+      "max": 0,
+      "pixels": 64
+    },
+    "errors": []
+  }
+}

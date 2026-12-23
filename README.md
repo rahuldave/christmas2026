@@ -1,0 +1,51 @@
+# A little Christmas
+
+A little Christmas is a snow globe card that you can send with a link. Turn the globe, shake the snow, and open three presents. Each present holds a personal message.
+
+[Open the card](https://rahuldave.com/christmas2026/) or [read the code guide](https://rahuldave.com/christmas2026/learn/).
+
+The app is written in the Blood programming language, using version 0.0.19. It compiles to WebAssembly (Wasm) and uses Blood's first-party `shader`, `math`, and `color` packages. The browser draws the 3D scene through WebGPU. A Canvas 2D scene runs when WebGPU is unavailable. The editor uses standard HTML fields and dialogs.
+
+## Build and run
+
+Install Blood 0.0.19, LLVM Clang 20 or newer with its `wasm32` target, `wasm-ld`, Node.js 22 or newer, and `uv`. The [setup page](docs/run.md) gives the commands for macOS and Linux.
+
+```sh
+git clone https://github.com/rahuldave/christmas2026.git
+cd christmas2026
+npm ci
+blood pkg fetch
+npm run build
+npm run docs
+npm run site
+node tools/serve.mjs
+```
+
+Open `http://127.0.0.1:4173/christmas2026/`. Press Control+C to stop the server.
+
+## Test the app
+
+```sh
+npx playwright install chromium firefox webkit
+npm run verify
+```
+
+The verification command runs Blood tests, checks and lint. It builds and executes the Wasm exports and tests the card in browsers. When WebGPU is available, it compares an image from the graphics card with the same scene drawn by Blood on the main processor (CPU). Both images use the same shader and settings. The command also renders the guide and checks the published files. The [testing page](docs/tests.md) explains each check and its limits.
+
+## Share a card
+
+1. Choose **Make it yours**.
+2. Enter your messages.
+3. Choose **Preview my card**.
+4. Choose **Share this card**.
+5. Choose **Copy the link** in the share dialog.
+
+The app stores the text and scene choices after `#` in the URL. It has no database or account system.
+
+Anyone with the link can read the messages. The text is encoded and may be compressed. It is not encrypted. A link already sent keeps its original contents when you edit your own card.
+
+## Read the code
+
+The [guide](docs/index.md) explains every app module and includes the source that the build uses. The [file map](docs/reference.md) covers the page, shader, Blood code, browser code, tests, and build tools.
+
+The project uses the [nossaifd writing guide](https://github.com/rahuldave/nossaifd). That guide credits Rosalind Reid for its advice about explanations, figures, and document structure.

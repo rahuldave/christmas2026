@@ -1,0 +1,658 @@
+---
+title: Connect the page and its controls
+---
+
+`web/app.js` connects the HTML page to the Blood model and renderer. The page uses standard form fields, buttons, and dialogs. The browser handles text entry, focus, and the basic keyboard behaviour of those elements.
+
+We chose HTML for browser-native forms and dialogs beside a custom shader canvas. The model, camera, gift selection, clock, and shader settings run in Blood. The page does not use a JavaScript UI framework. The [package notes](index.md#know-which-parts-come-from-blood) explain the supplied browser UI renderer's shape support.
+
+## Start the card
+
+`start` opens the Wasm module, reads a shared card from the URL, and chooses a renderer. It fills the greeting, attaches event handlers, and requests the first picture. If the link is malformed, the page explains the problem and keeps the default card usable.
+
+`fillLetter` writes the names and greeting with `textContent`. That property inserts text, so a message containing HTML characters does not become an HTML element. The editor puts the same strings into form values.
+
+`fillForm`, `formCard`, and `updateCounts` move values between the form and the model. The form shows character counts, and Blood validates the submitted card again. A successful preview updates the page and the URL.
+
+## Schedule frames when needed
+
+`requestPaint` schedules one browser animation callback. `paint` limits drawing to about 30 frames per second while the scene moves. If motion is paused, it draws only when an action or resize requests a frame.
+
+When the browser reports reduced motion, Blood starts the scene paused. Choosing **Shake the snow** is an explicit request to resume motion. The pause button remains available.
+
+The page stops drawing when the tab becomes hidden. It requests a frame when the tab becomes visible again. On a final page exit, it releases the renderer, Wasm state, event handlers, and pending animation callback.
+
+## Route input and open the presents
+
+`bindCanvas` handles pointer and keyboard events. A drag changes the Blood camera. The pointer must move more than six pixels to count as a drag instead of a click. A click asks Blood which present it hit.
+
+Arrow keys turn the globe, plus and minus change zoom, and R resets the view when the canvas has focus. The buttons beside the greeting also open the presents. `openGift` reads the selected message and opens a standard HTML dialog.
+
+`action` applies a Blood action and refreshes the controls. `updateControls` changes the pause label and marks presents that have been opened. `switchToSimple` releases WebGPU and connects the Canvas 2D renderer.
+
+## Share and save
+
+`updateURL` builds the current card link and replaces the URL in the address bar. The Share button opens a dialog with that link. The Copy button uses the browser clipboard API and selects the text if clipboard access fails.
+
+The Send button appears when the browser has a share dialog. The picture button calls `makePicture`, downloads its PNG file, and releases the temporary download address.
+
+The [sharing page](sharing.md) explains the link format. The [picture page](pictures.md) explains the image layout.
+
+## Inspect the running scene
+
+The page exposes a read-only `christmasApp` object for the guide and tests. `snapshot()` returns the current values, card, renderer name, graphics errors, and Wasm memory size. `giftPoint(i)` returns the canvas position of a present.
+
+For example, open the browser console on the app page and run:
+
+```js
+christmasApp.snapshot()
+```
+
+The object reads local state without sending it to a remote service. Use the page controls to change the card.
+
+## Read the page controller
+
+[Download app.js](source/web/app.js.txt).
+
+<!-- SOURCE: web/app.js -->
+```javascript
+import { openBlood } from './blood.js';
+import { createRenderer } from './renderer.js';
+import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js';
+import { makePicture } from './picture.js';
+
+const $ = id => document.getElementById(id);
+const form = $('editor-form');
+const giftNames = ['A memory', 'A thank-you', 'A wish'];
+const giftFields = ['memory', 'thanks', 'wish'];
+const events = new AbortController();
+const dialogOpeners = new Map();
+let core, renderer, raf = 0, lastPaint = 0, stopped = false, switching = false;
+let canvasEvents;
+let currentShare = '';
+
+function listen(node, type, fn, options = {}) {
+  node.addEventListener(type, fn, { ...options, signal: events.signal });
+}
+function report(message, error = false) {
+  $('status').textContent = message;
+  $('status').dataset.error = String(error);
+}
+function showDialog(id, opener = document.activeElement) {
+  if (!$(id).open) { dialogOpeners.set(id, opener); $(id).showModal(); }
+}
+function fillLetter(card) {
+  $('recipient').textContent = card.recipient;
+  $('sender').textContent = card.sender;
+  $('greeting').textContent = card.greeting || 'Wishing you a peaceful Christmas.';
+  document.title = `A little Christmas for ${card.recipient} · 2026`;
+}
+function updateCounts() {
+  for (const [name, max] of Object.entries(TEXT_LIMITS)) {
+    const input = form.elements[name];
+    const count = Array.from(input.value.normalize('NFC')).length;
+    input.setCustomValidity(count > max ? `Keep this to ${max} characters.` : '');
+    const label = form.querySelector(`[data-count="${name}"]`);
+    if (label) { label.textContent = `${count} / ${max}`; label.dataset.invalid = String(count > max); }
+  }
+}
+function fillForm() {
+  const card = core.card;
+  for (const key of Object.keys(TEXT_LIMITS)) form.elements[key].value = card[key];
+  form.elements.palette.value = String(card.palette);
+  form.elements.snow.value = String(Math.round(card.snow * 100));
+  form.elements.lights.checked = card.lights;
+  $('editor-error').textContent = '';
+  updateCounts();
+}
+function formCard() {
+  const card = core.card;
+  for (const key of Object.keys(TEXT_LIMITS)) card[key] = form.elements[key].value.normalize('NFC');
+  card.palette = Number(form.elements.palette.value);
+  card.snow = Number(form.elements.snow.value) / 100;
+  card.lights = form.elements.lights.checked;
+  return validateCard(card);
+}
+function updateControls() {
+  const state = core.snapshot();
+  $('motion').setAttribute('aria-pressed', String(state.paused));
+  document.querySelector('[data-motion-label]').textContent = state.paused ? 'Resume snow' : 'Pause snow';
+  for (const button of document.querySelectorAll('[data-gift]')) {
+    const i = Number(button.dataset.gift);
+    const opened = !!(state.opened & (1 << i));
+    button.dataset.opened = String(opened);
+    button.querySelector('small').textContent = opened ? 'READ AGAIN' : 'OPEN ME';
+  }
+}
+function requestPaint() {
+  if (!raf && !stopped && !document.hidden) raf = requestAnimationFrame(paint);
+}
+function paint(now) {
+  raf = 0;
+  if (stopped || !renderer) return;
+  if (now - lastPaint < 30 && !core.snapshot().paused) { requestPaint(); return; }
+  try {
+    renderer.draw(now / 1000);
+    lastPaint = now;
+    renderer.canvas.dataset.ready = 'true';
+    renderer.canvas.dataset.renderer = renderer.kind;
+    if (!core.snapshot().paused) requestPaint();
+  } catch (error) {
+    if (renderer.kind === 'webgpu') switchToSimple();
+    else report('The scene stopped drawing. Reload the page to try again.', true);
+  }
+}
+function action(kind, value = 0) {
+  if (!core || stopped) return;
+  core.action(kind, value);
+  updateControls(); requestPaint();
+}
+function openGift(i, opener = renderer?.canvas) {
+  if (!core) return;
+  action(5 + i);
+  $('gift-title').textContent = giftNames[i];
+  $('gift-message').textContent = core.card[giftFields[i]] || 'A little love, just for you.';
+  showDialog('gift-dialog', opener);
+}
+function bindCanvas() {
+  canvasEvents?.abort();
+  canvasEvents = new AbortController();
+  const canvas = renderer.canvas;
+  const on = (event, fn, options = {}) => canvas.addEventListener(event, fn, { ...options, signal: canvasEvents.signal });
+  let pointer = null;
+  function local(event) {
+    const box = canvas.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top, width: box.width, height: box.height };
+  }
+  on('pointerdown', event => {
+    if (event.button !== 0 || pointer !== null) return;
+    pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, moved: false };
+    canvas.setPointerCapture(event.pointerId);
+    canvas.classList.add('dragging');
+  });
+  on('pointermove', event => {
+    if (!pointer || pointer.id !== event.pointerId) return;
+    const box = canvas.getBoundingClientRect();
+    const distance = Math.hypot(event.clientX - pointer.startX, event.clientY - pointer.startY);
+    if (distance > 6) pointer.moved = true;
+    if (pointer.moved) {
+      core.drag((event.clientX - pointer.x) / box.width, (event.clientY - pointer.y) / box.height);
+      requestPaint();
+    }
+    pointer.x = event.clientX; pointer.y = event.clientY;
+  });
+  function release(event, cancelled = false) {
+    if (!pointer || pointer.id !== event.pointerId) return;
+    const wasClick = !pointer.moved && !cancelled;
+    pointer = null; canvas.classList.remove('dragging');
+    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    if (wasClick) {
+      const p = local(event);
+      const i = core.pick(p.x, p.y, p.width, p.height);
+      if (i) openGift(i - 1);
+    }
+  }
+  on('pointerup', event => release(event));
+  on('pointercancel', event => release(event, true));
+  on('lostpointercapture', event => release(event, true));
+  on('keydown', event => {
+    const moves = { ArrowLeft: [-0.035, 0], ArrowRight: [0.035, 0], ArrowUp: [0, -0.04], ArrowDown: [0, 0.04] };
+    if (moves[event.key]) { event.preventDefault(); core.drag(...moves[event.key]); requestPaint(); }
+    else if (event.key === '+' || event.key === '=') { event.preventDefault(); action(8, 0.05); }
+    else if (event.key === '-') { event.preventDefault(); action(8, -0.05); }
+    else if (event.key.toLowerCase() === 'r') { event.preventDefault(); action(3); }
+  });
+}
+async function switchToSimple() {
+  if (switching || stopped || renderer?.kind === 'simple') return;
+  switching = true;
+  try {
+    const canvas = renderer.canvas;
+    renderer.destroy();
+    renderer = await createRenderer(canvas, core, { simple: true });
+    bindCanvas();
+    $('simple-view').textContent = 'Simpler scene on';
+    $('simple-view').disabled = true;
+    requestPaint();
+  } finally { switching = false; }
+}
+async function updateURL(card) {
+  const url = await shareURL(card);
+  history.replaceState(null, '', url);
+  return url;
+}
+async function start() {
+  core = await openBlood({ reduced: matchMedia('(prefers-reduced-motion: reduce)').matches });
+  let incoming;
+  try { incoming = await decodeCard(location.hash); }
+  catch (error) { report(`That card link could not be read. ${error.message} You can still make a new card.`, true); }
+  if (incoming) core.setCard(incoming);
+  fillLetter(core.card);
+  renderer = await createRenderer($('globe'), core, {
+    simple: new URLSearchParams(location.search).get('view') === 'simple', onLost: () => switchToSimple(),
+  });
+  if (renderer.kind === 'simple') { $('simple-view').textContent = 'Simpler scene on'; $('simple-view').disabled = true; }
+  bindCanvas(); updateControls();
+  $('scene-loading').hidden = true;
+  document.body.dataset.ready = 'true';
+  requestPaint();
+
+  listen($('edit-card'), 'click', () => { fillForm(); showDialog('editor-dialog', $('edit-card')); });
+  listen(form, 'input', updateCounts);
+  listen(form, 'submit', async event => {
+    event.preventDefault();
+    try {
+      const card = formCard();
+      core.setCard(card); fillLetter(card);
+      await updateURL(core.card);
+      $('editor-dialog').close(); requestPaint();
+      report('Your card is ready. Share it with someone lovely.');
+    } catch (error) { $('editor-error').textContent = error.message; }
+  });
+  for (const button of document.querySelectorAll('[data-close]')) listen(button, 'click', () => $(button.dataset.close).close());
+  for (const dialog of document.querySelectorAll('dialog')) listen(dialog, 'close', () => {
+    const opener = dialogOpeners.get(dialog.id);
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    dialogOpeners.delete(dialog.id);
+  });
+  for (const button of document.querySelectorAll('[data-gift]')) listen(button, 'click', () => openGift(Number(button.dataset.gift), button));
+  listen($('shake'), 'click', () => { action(1); report('A little more snow, a little more wonder.'); });
+  listen($('motion'), 'click', () => action(2));
+  listen($('reset-view'), 'click', () => action(3));
+  listen($('simple-view'), 'click', switchToSimple);
+  listen($('share-card'), 'click', async () => {
+    try {
+      currentShare = await updateURL(core.card);
+      $('share-url').value = currentShare;
+      $('share-result').textContent = '';
+      $('copy-link').textContent = 'Copy the link ↗';
+      $('send-card').hidden = typeof navigator.share !== 'function';
+      showDialog('share-dialog', $('share-card'));
+    } catch (error) { report(error.message, true); }
+  });
+  listen($('copy-link'), 'click', async () => {
+    try {
+      await navigator.clipboard.writeText(currentShare);
+      $('copy-link').textContent = 'Link copied ✓';
+      $('share-result').textContent = 'Paste it into a message to send your card.';
+    } catch {
+      $('share-url').focus(); $('share-url').select();
+      $('share-result').textContent = 'Copy the selected link, then paste it into your message.';
+    }
+  });
+  listen($('send-card'), 'click', async () => {
+    try { await navigator.share({ title: `A little Christmas for ${core.card.recipient}`, url: currentShare }); }
+    catch (error) { if (error.name !== 'AbortError') $('share-result').textContent = 'Copy the link above to send your card.'; }
+  });
+  listen($('save-picture'), 'click', async () => {
+    const button = $('save-picture');
+    button.disabled = true;
+    try {
+      const blob = await makePicture(renderer, core.card);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a'); link.href = url; link.download = 'christmas-2026.png'; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      report('Your Christmas picture is ready.');
+    } catch (error) { report(error.message, true); }
+    finally { button.disabled = false; }
+  });
+  listen(window, 'resize', requestPaint);
+  listen(document, 'visibilitychange', () => {
+    if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
+    else requestPaint();
+  });
+  listen(window, 'hashchange', async () => {
+    try {
+      const card = await decodeCard(location.hash);
+      if (card) { core.setCard(card); fillLetter(core.card); requestPaint(); report('Your Christmas card is open.'); }
+    } catch (error) { report(error.message, true); }
+  });
+  listen(window, 'pagehide', event => {
+    cancelAnimationFrame(raf); raf = 0;
+    if (!event.persisted) {
+      stopped = true; events.abort(); canvasEvents?.abort(); renderer.destroy(); core.close();
+    }
+  });
+  listen(window, 'pageshow', event => { if (event.persisted) requestPaint(); });
+  // A read-only inspection surface for the guide and browser regression tests.
+  window.christmasApp = Object.freeze({
+    snapshot: () => ({ ...core.snapshot(), card: core.card, renderer: renderer.kind, errors: [...renderer.validationErrors], memoryBytes: core.memoryBytes }),
+    giftPoint: i => { const box = renderer.canvas.getBoundingClientRect(); return core.giftPoint(i, box.width, box.height); },
+  });
+}
+
+start().catch(error => {
+  $('scene-loading').hidden = true;
+  report(`${error.message} Reload the page to try again.`, true);
+  renderer?.destroy(); core?.close();
+  document.body.dataset.ready = 'error';
+});
+```
+<!-- END SOURCE: web/app.js -->
+
+## Read the HTML
+
+The HTML contains the greeting, controls, editor, gift dialog, and share dialog. It includes labels for form fields, descriptions for the canvas, and a link that skips to the greeting.
+
+[Download index.html](source/web/index.html.txt).
+
+<!-- SOURCE: web/index.html -->
+```html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#12232f">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="A tiny winter world, a few words from the heart, and three little gifts. Make a Christmas snow globe card and send it with a link.">
+  <meta property="og:title" content="A little Christmas, just for you">
+  <meta property="og:description" content="Turn the globe. Shake the snow. Open a little gift.">
+  <meta property="og:image" content="https://rahuldave.com/christmas2026/preview.png">
+  <title>A little Christmas · 2026</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#card-letter">Skip to the Christmas card</a>
+  <header class="site-header">
+    <a class="brand" href="./" aria-label="A little Christmas home">
+      <svg viewBox="0 0 32 36" aria-hidden="true"><circle cx="16" cy="14" r="12"/><path d="m16 5 2 5 5 .5-4 3 1 5-4-2.7-4 2.7 1-5-4-3 5-.5zM7 28h18v4H7z"/></svg>
+      <span>a little christmas<span class="brand-year">A CARD FOR 2026</span></span>
+    </a>
+    <nav aria-label="Main navigation">
+      <a class="code-link" href="learn/">How it is made <span aria-hidden="true">↗</span></a>
+      <button type="button" class="button button-quiet" id="edit-card">Make it yours <span aria-hidden="true">✎</span></button>
+      <button type="button" class="button button-gold" id="share-card">Share this card <span aria-hidden="true">↗</span></button>
+    </nav>
+  </header>
+
+  <main>
+    <div class="intro"><span class="tiny-star" aria-hidden="true">✧</span><p>A SMALL WORLD. A WARM WISH.</p><span class="tiny-star" aria-hidden="true">✧</span></div>
+    <h1>A little Christmas,<br><em>just for you.</em></h1>
+    <p class="intro-copy">Some things are better when we share them.</p>
+
+    <section class="card-layout" aria-label="Your Christmas snow globe and greeting">
+      <div class="world">
+        <div class="scene-wrap">
+          <canvas id="globe" width="1050" height="850" tabindex="0" role="img"
+            aria-label="A Christmas snow globe with a tree, a cabin, and three presents. Drag to turn it. Use arrow keys to turn and plus or minus to zoom."
+            aria-describedby="scene-help"></canvas>
+          <div class="scene-loading" id="scene-loading"><span aria-hidden="true">✧</span><p>Making a little magic...</p></div>
+          <p class="scene-caption" id="scene-help"><span aria-hidden="true">↔</span> Drag to turn. Take a look around.</p>
+        </div>
+        <div class="scene-toolbar" role="group" aria-label="Snow globe controls">
+          <button type="button" id="shake" class="tool-button"><span aria-hidden="true">✧</span> Shake the snow</button>
+          <span class="tool-divider" aria-hidden="true"></span>
+          <button type="button" id="motion" class="tool-button" aria-pressed="false"><span aria-hidden="true">Ⅱ</span><span data-motion-label>Pause snow</span></button>
+          <button type="button" id="reset-view" class="tool-button tool-icon" aria-label="Reset the view" title="Reset the view">↺</button>
+        </div>
+      </div>
+
+      <div class="letter-column">
+        <article class="letter" id="card-letter" aria-label="Your Christmas greeting">
+          <div class="letter-top"><span>DELIVERED WITH LOVE</span><span aria-hidden="true">✦</span></div>
+          <p class="letter-for">For <span id="recipient">you</span>,</p>
+          <p class="greeting" id="greeting">May your Christmas be full of small joys, warm company, and a little wonder.</p>
+          <div class="letter-signature"><span class="signature-rule" aria-hidden="true"></span><p>With love,<br><span id="sender">A friend</span></p></div>
+          <div class="letter-bottom"><span>DECEMBER 2026</span><svg viewBox="0 0 48 38" aria-hidden="true"><path d="M24 30C17 25 7 19 7 12a8 8 0 0 1 17-1 8 8 0 0 1 17 1c0 7-10 13-17 18Z"/><path d="m4 31 40-24m-5-2 5 2-2 5"/></svg></div>
+        </article>
+        <div class="little-gifts">
+          <p class="gifts-heading">A FEW LITTLE THINGS FOR YOU</p>
+          <div class="gift-buttons" role="group" aria-label="Three personal gifts">
+            <button type="button" class="gift-button" data-gift="0" aria-label="Open a memory"><span class="parcel parcel-red" aria-hidden="true"><i></i></span><span>A memory</span><small>OPEN ME</small></button>
+            <button type="button" class="gift-button" data-gift="1" aria-label="Open a thank-you"><span class="parcel parcel-gold" aria-hidden="true"><i></i></span><span>A thank-you</span><small>OPEN ME</small></button>
+            <button type="button" class="gift-button" data-gift="2" aria-label="Open a wish"><span class="parcel parcel-green" aria-hidden="true"><i></i></span><span>A wish</span><small>OPEN ME</small></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="below-card"><span class="fine-line" aria-hidden="true"></span><p>A little light. A little snow. A little reminder that you are loved.</p><span class="fine-line" aria-hidden="true"></span></div>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+    <noscript><p class="notice">Turn on JavaScript to open the presents and make a card.</p></noscript>
+  </main>
+
+  <footer class="site-footer">
+    <span>MADE TO BE SHARED, CHRISTMAS 2026</span>
+    <div><button type="button" id="save-picture">Save a picture <span aria-hidden="true">↓</span></button><button type="button" id="simple-view">Simpler scene</button><a href="https://github.com/rahuldave/christmas2026">Source code <span aria-hidden="true">↗</span></a></div>
+  </footer>
+
+  <dialog id="editor-dialog" aria-labelledby="editor-title" class="editor-dialog">
+    <form id="editor-form">
+      <div class="dialog-heading"><div><p class="eyebrow">A FEW WORDS GO A LONG WAY</p><h2 id="editor-title">Make someone's Christmas.</h2></div><button type="button" class="close-button" data-close="editor-dialog" aria-label="Close the card editor">×</button></div>
+      <p class="dialog-intro">Write a greeting, tuck a few words into the presents, and send your little world.</p>
+      <div class="editor-grid">
+        <div class="editor-words">
+          <div class="name-fields"><label>To<input name="recipient" autocomplete="off" maxlength="128" required placeholder="Their name"></label><label>From<input name="sender" autocomplete="name" maxlength="128" required placeholder="Your name"></label></div>
+          <label>Your Christmas greeting<textarea name="greeting" rows="3" maxlength="560" aria-describedby="greeting-count"></textarea><small id="greeting-count" class="count" data-count="greeting">0 / 280</small></label>
+          <fieldset class="message-fields"><legend>Inside the presents</legend>
+            <label><span class="field-title"><span class="field-dot red-dot"></span>A memory</span><textarea name="memory" rows="2" maxlength="480" placeholder="A moment from this year..." aria-label="A memory" aria-describedby="memory-count"></textarea><small id="memory-count" class="count" data-count="memory">0 / 240</small></label>
+            <label><span class="field-title"><span class="field-dot gold-dot"></span>A thank-you</span><textarea name="thanks" rows="2" maxlength="480" placeholder="Something you are grateful for..." aria-label="A thank-you" aria-describedby="thanks-count"></textarea><small id="thanks-count" class="count" data-count="thanks">0 / 240</small></label>
+            <label><span class="field-title"><span class="field-dot green-dot"></span>A wish</span><textarea name="wish" rows="2" maxlength="480" placeholder="A hope for their next year..." aria-label="A wish" aria-describedby="wish-count"></textarea><small id="wish-count" class="count" data-count="wish">0 / 240</small></label>
+          </fieldset>
+        </div>
+        <aside class="editor-settings">
+          <fieldset class="theme-fields"><legend>Set the mood</legend>
+            <label class="theme-option"><input type="radio" name="palette" value="0"><span class="theme-swatch evergreen-swatch"></span><span>Evergreen<small>Green, gold, and candlelight</small></span></label>
+            <label class="theme-option"><input type="radio" name="palette" value="1"><span class="theme-swatch cranberry-swatch"></span><span>Cranberry<small>Red ribbons and warm wishes</small></span></label>
+            <label class="theme-option"><input type="radio" name="palette" value="2"><span class="theme-swatch blue-swatch"></span><span>Winter blue<small>A quiet, frosty evening</small></span></label>
+          </fieldset>
+          <label class="snow-setting">A little snow, or a lot?<input type="range" name="snow" min="0" max="100" step="1"><span class="range-labels"><small>A LITTLE</small><small>A FLURRY</small></span></label>
+          <label class="check-label"><input name="lights" type="checkbox"><span>Keep the lights on</span></label>
+          <p class="sharing-note">Your words travel in the link. Anyone with the link can read them. The card does not need an account.</p>
+        </aside>
+      </div>
+      <p id="editor-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="button button-paper" data-close="editor-dialog">Cancel</button><button type="submit" class="button button-dark">Preview my card <span aria-hidden="true">↗</span></button></div>
+    </form>
+  </dialog>
+
+  <dialog id="gift-dialog" class="gift-dialog" aria-labelledby="gift-title">
+    <button type="button" class="close-button" data-close="gift-dialog" aria-label="Close the present">×</button>
+    <div class="gift-decoration" aria-hidden="true">✧</div><p class="eyebrow">A LITTLE SOMETHING, JUST FOR YOU</p>
+    <h2 id="gift-title">A memory</h2><p id="gift-message"></p>
+    <button type="button" class="button button-paper" data-close="gift-dialog">Back to the globe</button>
+  </dialog>
+
+  <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-title">
+    <button type="button" class="close-button" data-close="share-dialog" aria-label="Close sharing">×</button>
+    <p class="eyebrow">GOOD THINGS ARE MEANT TO TRAVEL</p><h2 id="share-title">Send a little Christmas.</h2>
+    <p>Their greeting, presents, and winter scene are all in this link.</p>
+    <label class="share-label" for="share-url">Your card link</label><input id="share-url" readonly spellcheck="false">
+    <div class="share-actions"><button type="button" class="button button-dark" id="copy-link">Copy the link <span aria-hidden="true">↗</span></button><button type="button" class="button button-paper" id="send-card" hidden>Send card</button></div>
+    <p class="share-result" id="share-result" role="status" aria-live="polite"></p>
+    <p class="share-footnote">Anyone with this link can read your messages. Changes you make later do not change a link you have already sent.</p>
+  </dialog>
+</body>
+</html>
+```
+<!-- END SOURCE: web/index.html -->
+
+## Read the styles and icons
+
+`style.css` defines the page's navy background, paper letter, responsive layout, forms, and dialogs. Media queries change the layout on narrow screens and remove decorative motion when the visitor requests reduced motion.
+
+`icons.css` draws the small present icons with CSS. The favicon is an SVG drawing stored in the repository. The app downloads no image library or web font.
+
+[Download style.css](source/web/style.css.txt), [icons.css](source/web/icons.css.txt), or [favicon.svg](source/web/favicon.svg.txt).
+
+<!-- SOURCE: web/style.css -->
+```css
+@import url('./icons.css');
+
+:root { color-scheme: dark; --night: #12232f; --ink: #e7e4db; --muted: #9caeb7; --gold: #d6b879; --paper: #f1ebdc; --paper-ink: #384139; --serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif; --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+* { box-sizing: border-box; }
+html { background: var(--night); }
+body { margin: 0; background: radial-gradient(ellipse at 28% 42%, #23354166, transparent 48%), var(--night); color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+button, input, textarea { font: inherit; }
+button, a, input, textarea { -webkit-tap-highlight-color: transparent; }
+button, a { touch-action: manipulation; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .55; }
+a { color: inherit; }
+button { color: inherit; }
+button, input, textarea { border-radius: 0; }
+button:focus-visible, a:focus-visible, canvas:focus-visible { outline: 2px solid var(--gold); outline-offset: 5px; }
+input:focus-visible, textarea:focus-visible { outline: 2px solid #8c6a37; outline-offset: 2px; }
+[hidden] { display: none !important; }
+.skip-link { position: fixed; top: -80px; left: 20px; z-index: 50; background: var(--paper); color: #172c36; padding: 14px 20px; }
+.skip-link:focus-visible { top: 15px; }
+.site-header { max-width: 1432px; margin: auto; min-height: 108px; padding: 24px 46px; display: flex; align-items: center; justify-content: space-between; gap: 25px; }
+.brand { display: flex; align-items: center; gap: 13px; text-decoration: none; font: 24px var(--serif); white-space: nowrap; }
+.brand svg { width: 31px; height: 37px; fill: none; stroke: var(--gold); stroke-width: 1.2; }
+.brand-year { display: block; font: 8px var(--sans); letter-spacing: 2.4px; margin-top: 5px; color: var(--muted); }
+nav { display: flex; align-items: center; gap: 23px; }
+.code-link { font-size: 11px; color: #b6c1c6; text-decoration: none; }
+.code-link span { margin-left: 6px; color: var(--gold); }
+.button { min-height: 43px; padding: 11px 18px; border: 1px solid transparent; font-size: 11px; font-weight: 550; letter-spacing: .15px; display: inline-flex; align-items: center; justify-content: center; gap: 17px; transition: background .18s, transform .18s; text-decoration: none; }
+.button:hover { transform: translateY(-1px); }
+.button-gold { background: #ddc18b; color: #28342f; border-color: #ddc18b; }
+.button-gold:hover { background: #f0d5a2; }
+.button-quiet { background: transparent; border-color: #52616b; color: #e2e4df; }
+.button-quiet:hover { background: #ffffff08; }
+.button-paper { color: #445044; background: transparent; border-color: #c2b9a5; }
+.button-paper:hover { background: #e3dbc9; }
+.button-dark { background: #243c38; color: #fcf7e9; border-color: #243c38; }
+.button-dark:hover { background: #35544c; }
+.intro { display: flex; justify-content: center; align-items: center; gap: 19px; padding-top: 36px; }
+.intro p { margin: 0; font-size: 9px; letter-spacing: 2.6px; color: #b8c2c2; }
+.tiny-star { color: var(--gold); font-size: 18px; }
+h1 { text-align: center; font: normal clamp(46px, 5.1vw, 73px)/1.07 var(--serif); letter-spacing: -2px; margin: 22px 20px 16px; }
+h1 em { font-weight: 400; color: #d9be88; }
+.intro-copy { text-align: center; font: 13px var(--sans); color: #a7b6be; margin: 0; }
+.card-layout { max-width: 1280px; margin: 28px auto 0; padding: 0 44px; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(320px, .9fr); align-items: center; gap: 25px; }
+.world { align-self: start; min-width: 0; }
+.scene-wrap { position: relative; overflow: hidden; height: clamp(420px, 44vw, 610px); border-radius: 45%; isolation: isolate; }
+#globe { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: grab; mix-blend-mode: lighten; }
+#globe.dragging { cursor: grabbing; touch-action: none; }
+#globe:focus-visible { outline-offset: -9px; border-radius: 40%; }
+.scene-caption { position: absolute; bottom: 7px; left: 0; width: 100%; text-align: center; pointer-events: none; color: #b2c0c5; font-size: 10px; letter-spacing: .1px; }
+.scene-caption span { margin-right: 5px; color: #9caeb8; }
+.scene-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #12232f; z-index: 2; color: #d8c296; }
+.scene-loading span { font: 65px var(--serif); animation: breathe 2s ease-in-out infinite; }
+.scene-loading p { font: 14px var(--serif); letter-spacing: .5px; }
+@keyframes breathe { 50% { opacity: .4; transform: scale(.85) rotate(30deg); } }
+.scene-toolbar { margin: 14px auto 0; display: flex; align-items: center; justify-content: center; gap: 13px; }
+.tool-button { border: 0; background: transparent; padding: 10px 9px; font-size: 11px; color: #b9c8cc; min-height: 42px; }
+.tool-button:hover { color: #f2e1bb; }
+.tool-button span[aria-hidden] { margin-right: 8px; color: #d4b77e; font-size: 17px; vertical-align: -1px; }
+.tool-icon { font-size: 20px; padding: 7px 10px; color: #a9bdc4; }
+.tool-divider { height: 16px; width: 1px; background: #51636d; }
+.letter-column { padding: 28px 0 0 5px; }
+.letter { position: relative; background: var(--paper); color: var(--paper-ink); padding: 31px 34px 22px; transform: rotate(1.2deg); box-shadow: 0 14px 35px #030e1633, inset 0 0 60px #c6b89414; min-height: 340px; }
+.letter::before { content: ''; position: absolute; inset: 8px; border: 1px solid #bdb19866; pointer-events: none; }
+.letter::after { content: ''; position: absolute; width: 73px; height: 17px; top: -9px; left: 39%; transform: rotate(-5deg); background: #bebda971; }
+.letter-top { display: flex; justify-content: space-between; align-items: center; padding-bottom: 23px; }
+.letter-top span:first-child { font-size: 8px; letter-spacing: 2.05px; color: #776e5b; }
+.letter-top span:last-child { color: #9a7c43; font-size: 23px; }
+.letter-for { font: italic 22px var(--serif); margin: 0 0 17px; overflow-wrap: anywhere; }
+.greeting { font: 25px/1.42 var(--serif); margin: 0 0 27px; letter-spacing: -.25px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.letter-signature { display: flex; align-items: start; gap: 14px; margin-bottom: 28px; }
+.signature-rule { height: 1px; width: 25px; margin-top: 9px; background: #ad9d79; flex-shrink: 0; }
+.letter-signature p { font: italic 15px/1.6 var(--serif); margin: 0; overflow-wrap: anywhere; }
+.letter-signature p span { color: #586c59; font-size: 19px; }
+.letter-bottom { display: flex; align-items: center; justify-content: space-between; }
+.letter-bottom span { font-size: 7px; letter-spacing: 1.8px; color: #877a60; }
+.letter-bottom svg { width: 39px; height: 33px; stroke: #9b5049; fill: none; stroke-width: 1; }
+.little-gifts { padding: 28px 10px 0; }
+.gifts-heading { text-align: center; color: #a5b4bb; font-size: 8px; letter-spacing: 1.7px; margin: 0 0 18px; }
+.gift-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.gift-button { display: flex; flex-direction: column; align-items: center; padding: 10px 4px; background: transparent; border: 1px solid transparent; min-height: 100px; border-radius: 3px; }
+.gift-button:hover { border-color: #8a794a60; background: #ffffff03; }
+.gift-button > span:not(.parcel) { font: 13px var(--serif); margin-top: 14px; color: #e1e1d7; }
+.gift-button small { font-size: 6.5px; color: #b5a483; letter-spacing: 1.5px; margin-top: 7px; }
+.gift-button[data-opened='true'] small { color: #9fb7a5; }
+.below-card { display: flex; align-items: center; justify-content: center; gap: 20px; margin: 48px 30px 0; }
+.below-card p { font: italic 14px/1.7 var(--serif); color: #9dafb7; text-align: center; margin: 0; }
+.fine-line { width: 40px; height: 1px; background: #556168; flex-shrink: 0; }
+.status { min-height: 18px; margin: 13px auto 15px; max-width: 700px; padding: 0 20px; color: #d9c18e; text-align: center; font-size: 12px; line-height: 1.5; }
+.status[data-error='true'], .notice { color: #f0bbb0; }
+.site-footer { max-width: 1340px; margin: 0 auto; border-top: 1px solid #40525c; padding: 24px 35px 28px; display: flex; justify-content: space-between; gap: 20px; color: #9bafb8; }
+.site-footer > span { font-size: 7px; letter-spacing: 1.6px; align-self: center; }
+.site-footer div { display: flex; gap: 24px; align-items: center; }
+.site-footer button, .site-footer a { padding: 7px 0; font: 10px var(--sans); color: #b8c5c9; text-decoration: none; border: 0; background: transparent; }
+.site-footer button:hover, .site-footer a:hover { color: #ead8ac; }
+.site-footer span[aria-hidden] { margin-left: 5px; color: var(--gold); }
+
+dialog { color-scheme: light; color: #34463d; background: #f4efdf; padding: 36px; border: 1px solid #b0a58a; box-shadow: 0 30px 100px #0007; max-height: calc(100dvh - 42px); max-width: calc(100vw - 30px); }
+dialog::backdrop { background: #08151fbb; backdrop-filter: blur(6px); }
+dialog h2 { font: 36px/1.12 var(--serif); letter-spacing: -.7px; font-weight: 400; margin: 10px 0 16px; }
+.dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 25px; }
+.eyebrow { margin: 0; color: #7c704e; font-size: 8px; letter-spacing: 1.7px; }
+.close-button { border: 0; background: transparent; color: #6e776b; font-size: 29px; line-height: 1; width: 36px; height: 36px; flex-shrink: 0; }
+.close-button:hover { background: #b5a88820; }
+.dialog-intro { font: 13px/1.7 var(--sans); color: #6d786d; max-width: 570px; margin: 0 0 26px; }
+.editor-dialog { width: 850px; }
+.editor-grid { display: grid; grid-template-columns: 1.65fr 1fr; gap: 35px; }
+.editor-dialog label { display: block; font-size: 11px; font-weight: 550; color: #435447; }
+.editor-dialog input:not([type='radio']):not([type='checkbox']):not([type='range']), .editor-dialog textarea { display: block; width: 100%; color: #354c3f; padding: 11px 12px; background: #fffcf366; border: 1px solid #bdbaa8; font-size: 13px; line-height: 1.6; margin-top: 7px; }
+.editor-dialog textarea { resize: vertical; }
+.name-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 20px; }
+.count { display: block; text-align: right; font-size: 9px; margin: 5px 0 17px; color: #807d6a; font-weight: 400; }
+.count[data-invalid='true'] { color: #a53c3c; }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+legend { font: 17px var(--serif); color: #59684e; margin-bottom: 16px; padding: 0; }
+.message-fields legend { padding-top: 5px; }
+.field-title { display: flex; align-items: center; gap: 7px; }
+.field-dot { width: 7px; height: 7px; border-radius: 50%; }
+.red-dot { background: #ae5759; }.gold-dot { background: #b79850; }.green-dot { background: #597e6d; }
+.editor-settings { background: #dedacb66; padding: 20px 18px; align-self: start; }
+.editor-settings .theme-option { display: flex; align-items: center; gap: 10px; margin: 0 0 18px; cursor: pointer; }
+.theme-option input { width: 13px; height: 13px; margin: 0; accent-color: #47654e; }
+.theme-option small { display: block; color: #7f8071; margin-top: 5px; font-size: 9px; font-weight: 400; line-height: 1.3; }
+.theme-swatch { width: 26px; height: 29px; border-radius: 1px; flex-shrink: 0; box-shadow: inset -5px 0 #0002; }
+.evergreen-swatch { background: linear-gradient(135deg, #35634f 58%, #c5aa6b 59%); }.cranberry-swatch { background: linear-gradient(135deg, #8d4046 58%, #be9c60 59%); }.blue-swatch { background: linear-gradient(135deg, #456779 58%, #d0d8d1 59%); }
+.snow-setting { margin: 25px 0; padding-top: 23px; border-top: 1px solid #bebbaa; }
+input[type='range'] { width: 100%; margin: 18px 0 8px; accent-color: #58705b; cursor: pointer; }
+.range-labels { display: flex; justify-content: space-between; font-size: 8px; font-weight: 400; color: #7c806f; letter-spacing: .7px; }
+.editor-settings .check-label { display: flex; align-items: center; gap: 9px; }
+.check-label input { width: 15px; height: 15px; margin: 0; accent-color: #48644e; }
+.sharing-note { font-size: 10px; line-height: 1.8; color: #7a7c6a; padding-top: 19px; margin: 25px 0 0; border-top: 1px solid #bebbaa; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 12px; border-top: 1px solid #c5c0ac; padding-top: 20px; margin-top: 10px; }
+.form-error { font-size: 12px; color: #a53c3c; line-height: 1.6; }
+.gift-dialog { width: 490px; text-align: center; padding: 42px 45px; }
+.gift-dialog > .close-button, .share-dialog > .close-button { position: absolute; top: 13px; right: 13px; }
+.gift-decoration { font: 48px var(--serif); color: #a2884d; margin-bottom: 21px; }
+.gift-dialog h2 { font-style: italic; margin-top: 18px; }
+#gift-message { font: 21px/1.6 var(--serif); white-space: pre-wrap; overflow-wrap: anywhere; margin: 27px 0 34px; }
+.share-dialog { width: 520px; padding: 40px 35px 24px; }
+.share-dialog h2 { max-width: 350px; }
+.share-dialog > p:not(.eyebrow) { font-size: 12px; color: #6a796d; line-height: 1.8; }
+.share-label { font-size: 11px; display: block; margin-top: 25px; }
+#share-url { width: 100%; background: #fff9ec; border: 1px solid #bab7a1; padding: 12px; margin-top: 7px; color: #4e5d4a; font-size: 12px; }
+.share-actions { display: flex; gap: 12px; margin-top: 16px; }
+.share-dialog > .share-result { color: #3d644c; min-height: 22px; }
+.share-dialog > .share-footnote { font-size: 10px !important; margin-top: 20px; border-top: 1px solid #c3bfa9; padding-top: 15px; }
+@media (min-width: 1500px) { .intro { padding-top: 55px; } .card-layout { margin-top: 35px; } }
+@media (max-width: 1000px) { .site-header { padding: 24px 28px; }.code-link { display: none; }.card-layout { padding: 0 25px; gap: 10px; grid-template-columns: minmax(0, 1.2fr) minmax(300px, .9fr); }.letter { padding: 28px 27px 22px; }.greeting { font-size: 23px; }.scene-wrap { height: 500px; }.site-footer { margin: 0 25px; padding-left: 0; padding-right: 0; } }
+@media (max-width: 740px) {
+  .site-header { padding: 20px 20px 10px; min-height: 87px; gap: 20px; flex-wrap: wrap; justify-content: center; }.brand { font-size: 20px; gap: 9px; }.brand svg { width: 25px; }.brand-year { font-size: 6px; letter-spacing: 1.8px; }nav { gap: 12px; width: 100%; justify-content: center; }.button { padding: 11px 16px; font-size: 10px; gap: 8px; }
+  .intro { padding-top: 24px; gap: 12px; }.intro p { font-size: 7px; letter-spacing: 2px; }h1 { font-size: 52px; letter-spacing: -1.6px; margin-top: 18px; }.intro-copy { font-size: 11px; }
+  .card-layout { display: flex; flex-direction: column; padding: 0 24px; margin-top: 10px; gap: 0; }.world { width: 100%; }.scene-wrap { height: min(112vw, 540px); margin: 0 -12px; }.scene-caption { bottom: 4px; font-size: 9px; }.scene-toolbar { margin-top: 4px; gap: 8px; }.tool-button { font-size: 10px; }
+  .letter-column { padding: 38px 10px 0; max-width: 480px; width: 100%; }.letter { padding: 28px 31px 22px; min-height: 320px; }.greeting { font-size: 25px; }.letter-for { font-size: 22px; }.little-gifts { padding-top: 30px; }.gift-button { min-height: 105px; }
+  .below-card { margin-top: 33px; gap: 12px; }.below-card p { max-width: 230px; font-size: 13px; }.fine-line { width: 22px; }.status { margin-bottom: 12px; }
+  .site-footer { flex-direction: column-reverse; align-items: center; padding-top: 17px; padding-bottom: 22px; gap: 17px; }.site-footer div { gap: 22px; }.site-footer > span { font-size: 6.5px; }
+  dialog { padding: 27px 22px; max-height: calc(100dvh - 26px); max-width: calc(100vw - 20px); }dialog h2 { font-size: 31px; }.editor-grid { display: block; }.editor-settings { margin-top: 20px; padding: 20px; }.theme-option small { font-size: 10px; }.sharing-note { font-size: 11px; }.dialog-heading { gap: 8px; }.dialog-actions { position: sticky; bottom: -28px; background: #f4efdf; padding-bottom: 5px; }.gift-dialog { padding: 39px 30px; }.share-dialog { padding-top: 37px; }.share-dialog h2 { max-width: 300px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+```
+<!-- END SOURCE: web/style.css -->
+
+<!-- SOURCE: web/icons.css -->
+```css
+.parcel { display: block; position: relative; width: 33px; height: 28px; margin-top: 5px; border-radius: 1px; box-shadow: inset -7px 0 #0002, 2px 4px 8px #0002; }
+.parcel::before { content: ''; position: absolute; width: 37px; height: 7px; top: -3px; left: -2px; background: inherit; box-shadow: inset -7px 0 #0002; border-radius: 1px; }
+.parcel::after { content: ''; position: absolute; left: 14px; top: -3px; height: 31px; width: 5px; background: #ddc184; }
+.parcel i::before, .parcel i::after { content: ''; position: absolute; height: 8px; width: 12px; border: 2px solid #ddc184; border-radius: 65% 65% 20% 20%; top: -10px; z-index: 1; }
+.parcel i::before { left: 5px; transform: rotate(20deg); }.parcel i::after { right: 5px; transform: rotate(-20deg); }
+.parcel-red { background: #aa5659; }.parcel-gold { background: #c4a666; }.parcel-green { background: #4a7768; }
+```
+<!-- END SOURCE: web/icons.css -->
+
+<!-- SOURCE: web/favicon.svg -->
+```xml
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#12232f"/><circle cx="32" cy="27" r="20" fill="none" stroke="#ddc18b" stroke-width="2"/><path d="m32 12 3 8 9 1-7 5 2 9-7-5-7 5 2-9-7-5 9-1z" fill="#ddc18b"/><path d="M17 49h30v7H17z" fill="#ddc18b"/></svg>
+```
+<!-- END SOURCE: web/favicon.svg -->

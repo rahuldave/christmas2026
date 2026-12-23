@@ -1,0 +1,14 @@
+namespace christmas
+
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, shader.Error } {
+    let sh = shader.load_source("christmas", SCENE_SOURCE)?
+    let values = shader.default_values(sh.schema)
+    let texts: Vec<str> = [p.default.clone() for p in sh.schema.params]
+    std.sys.write_text("web/scene.wgsl", sh.wgsl)?
+    std.sys.write_text("web/scene.metal", sh.msl()?)?
+    std.sys.write_text("web/shader.json", shader.controls_json(sh, values, texts))?
+    let rgba: Vec<u8> = []
+    sh.render_frame(values, shader.frame_values(8, 8, 0.0, 1.0, 0.5, 0.5, 26.0), mut rgba)?
+    std.sys.Fs.write("build/reference.rgba", rgba)?
+    std.sys.Stdio.write_out("Prepared WGSL, Metal, controls, and an 8 by 8 CPU reference.\n")?
+}

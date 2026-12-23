@@ -1,0 +1,9 @@
+.blood/
+build/
+_site/
+node_modules/
+.DS_Store
+.agents/log/
+test-results/
+playwright-report/
+docs/source/

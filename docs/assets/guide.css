@@ -1,0 +1,3 @@
+:root { --sd-accent: #d6b879; --sd-accent-hover: #ead4a5; --sd-bg: #142630; --sd-link-color: #d6b879; }
+.shader-lab { display: block; width: 100%; height: 570px; border: 1px solid #687b8066; border-radius: 3px; margin: 25px 0 12px; background: #12232f; }
+pre { max-height: 700px; overflow: auto; }code { font-variant-ligatures: none; }@media(max-width:500px) {.shader-lab { height: 580px; }}

@@ -1,0 +1,72 @@
+name: Verify and publish Christmas
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: christmas-pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BLOOD_CC: /usr/bin/clang-20
+      BLOOD_WASM_LD: /usr/bin/wasm-ld-20
+      BLOOD_NO_VERDICT_CACHE: "1"
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install LLVM 20
+        run: |
+          curl -fsSL https://apt.llvm.org/llvm.sh -o /tmp/install-llvm.sh
+          sudo bash /tmp/install-llvm.sh 20
+          sudo apt-get install -y mesa-vulkan-drivers
+      - name: Install Blood 0.0.19
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o /tmp/install-blood.sh
+          sh /tmp/install-blood.sh --version 0.0.19
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - name: Verify Blood, shaders, Wasm, browsers, guide and links
+        run: npm run verify
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: christmas-verification
+          path: |
+            build/browser-results.json
+            web/verification.json
+            build/*.png
+          retention-days: 7
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          path: _site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish the verified website
+        id: deployment
+        uses: actions/deploy-pages@v4
