@@ -336,7 +336,11 @@ try {
     check(await mobile.getByRole('button', { name: 'Make it yours' }).isVisible(), 'Phone layout keeps the card editor available');
     check(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Phone layout has no horizontal overflow');
     const touch = await mobileContext.newCDPSession(mobile);
+    report.phone.focusBefore = await mobile.evaluate(() => document.hasFocus());
+    await mobile.bringToFront();
+    await touch.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    report.phone.focusAfter = await mobile.evaluate(() => document.hasFocus());
     try {
       await touchTap(mobile.getByRole('button', { name: 'Make it yours' }));
       await mobile.locator('#editor-dialog').waitFor({ state: 'visible' });
@@ -345,7 +349,9 @@ try {
       check(true, 'Native phone taps open and close the editor before any drag');
     } catch (error) {
       console.error(JSON.stringify(await mobile.evaluate(() => ({ phase: 'before-drag', trace: window.touchTrace,
-        maxTouchPoints: navigator.maxTouchPoints, visibility: document.visibilityState })), null, 2));
+        maxTouchPoints: navigator.maxTouchPoints, focused: document.hasFocus(),
+        activation: { active: navigator.userActivation.isActive, ever: navigator.userActivation.hasBeenActive },
+        visibility: document.visibilityState })), null, 2));
       throw error;
     }
     await mobile.locator('#globe').scrollIntoViewIfNeeded();

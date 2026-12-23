@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-23T20:15:32.280Z",
+  "checkedAt": "2026-12-23T20:20:59.200Z",
   "platform": "darwin 24.2.0 arm64",
   "compiler": "blood 0.0.19 (#54f5e63e, store vintage #c0ae8ad1)",
   "wasm": {
@@ -109,7 +109,9 @@
         "width": 390,
         "height": 844
       },
-      "nativeTouchGestures": true
+      "nativeTouchGestures": true,
+      "focusBefore": true,
+      "focusAfter": true
     },
     "phoneLossRecovery": true,
     "errors": []
