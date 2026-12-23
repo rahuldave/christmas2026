@@ -208,29 +208,34 @@ try {
     check((await page.locator('#status').innerText()).includes('could not be read'), 'Malformed card links show a useful message');
     check((await page.evaluate(() => christmasApp.snapshot().errors.length)) === 0, 'No uncaptured GPU errors');
     const switchButton = page.locator('#simple-view');
+    const switchCard = await page.evaluate(() => christmasApp.snapshot().card);
+    let manuallySwitched = false;
     if ((await page.evaluate(() => christmasApp.snapshot().renderer)) === 'webgpu') {
-      try { await switchButton.click(); }
-      catch (error) {
-        report.switchFailure = await page.evaluate(() => {
-          const button = document.querySelector('#simple-view');
-          return { state: christmasApp.snapshot(), button: button.outerHTML, disabled: button.disabled,
-            computedDisabled: button.matches(':disabled'), visibility: document.visibilityState,
-            dialogs: [...document.querySelectorAll('dialog[open]')].map(node => node.id),
-            disabledAncestors: [...document.querySelectorAll('[inert], [aria-disabled], fieldset[disabled]')].map(node => node.outerHTML.slice(0, 400)) };
-        });
-        console.error(JSON.stringify(report.switchFailure, null, 2));
-        await screenshot(page, 'switch-failure.png', { timeout: 10000 }).catch(() => {});
-        throw error;
+      try {
+        await switchButton.click({ timeout: 3000 });
+        manuallySwitched = true;
+      } catch (error) {
+        // The driver can finish an automatic fallback between this check and the click.
+        if ((await page.evaluate(() => christmasApp.snapshot().renderer)) !== 'simple') {
+          report.switchFailure = { status: await page.locator('#status').innerText(),
+            state: await page.evaluate(() => christmasApp.snapshot()) };
+          console.error(JSON.stringify(report.switchFailure, null, 2));
+          await screenshot(page, 'switch-failure.png', { timeout: 10000 }).catch(() => {});
+          throw error;
+        }
       }
-      await page.waitForFunction(() => christmasApp.snapshot().renderer === 'simple');
-      check(true, 'A running WebGPU scene can switch to Canvas and release its resources');
-      report.manualCanvasSwitch = true;
-    } else {
-      assert.equal(await page.evaluate(() => christmasApp.snapshot().renderer), 'simple');
-      assert.ok(await switchButton.isDisabled());
-      check(true, 'Automatic Canvas fallback leaves the card usable and disables a second switch');
-      report.manualCanvasSwitch = false;
     }
+    await page.waitForFunction(() => christmasApp.snapshot().renderer === 'simple');
+    assert.ok(await switchButton.isDisabled());
+    report.manualCanvasSwitch = manuallySwitched;
+    check(true, manuallySwitched
+      ? 'A running WebGPU scene can switch to Canvas and release its resources'
+      : 'Automatic Canvas fallback leaves the card usable and disables a second switch');
+    await page.locator('[data-gift="0"]').click();
+    assert.equal(await page.locator('#gift-message').innerText(), switchCard.memory);
+    await page.getByRole('button', { name: 'Back to the globe' }).click();
+    assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), switchCard);
+    check(true, 'Canvas controls open presents after a graphics switch and preserve the whole card');
 
     const lossPage = await context.newPage();
     lossPage.on('pageerror', error => errors.push(error.message));
