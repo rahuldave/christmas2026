@@ -21,6 +21,7 @@ jobs:
       BLOOD_CC: /usr/bin/clang-20
       BLOOD_WASM_LD: /usr/bin/wasm-ld-20
       BLOOD_NO_VERDICT_CACHE: "1"
+      BROWSER_PHONE_CHANNEL: chrome
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.2.0
