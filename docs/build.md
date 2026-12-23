@@ -461,7 +461,7 @@ jobs:
       - run: npm ci
       - name: Install browser engines and system libraries
         timeout-minutes: 8
-        run: npx playwright install --with-deps chromium firefox webkit
+        run: npx playwright install --with-deps --no-shell chromium firefox webkit
       - name: Verify Blood, shaders, Wasm, browsers, guide and links
         run: npm run verify
       - uses: actions/upload-artifact@v7.0.2

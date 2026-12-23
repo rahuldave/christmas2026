@@ -529,7 +529,10 @@ try {
   report.target = remote >= 0 ? base : 'local site at /christmas2026/';
   const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   const args = process.platform === 'linux' ? ['--enable-unsafe-webgpu', '--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'] : [];
-  browser = await chromium.launch({ headless: true, executablePath: process.env.BROWSER_EXECUTABLE || (existsSync(chrome) ? chrome : undefined), args });
+  const executablePath = flags.has('--bundled-chromium') ? undefined
+    : process.env.BROWSER_EXECUTABLE || (existsSync(chrome) ? chrome : undefined);
+  browser = await chromium.launch({ headless: true,
+    ...(executablePath ? { executablePath } : { channel: 'chromium' }), args });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1180 }, reducedMotion: 'reduce', acceptDownloads: true });
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const page = await context.newPage();
@@ -636,7 +639,19 @@ try {
     check((await page.evaluate(() => christmasApp.snapshot().errors.length)) === 0, 'No uncaptured GPU errors');
     const switchButton = page.locator('#simple-view');
     if ((await page.evaluate(() => christmasApp.snapshot().renderer)) === 'webgpu') {
-      await switchButton.click();
+      try { await switchButton.click(); }
+      catch (error) {
+        report.switchFailure = await page.evaluate(() => {
+          const button = document.querySelector('#simple-view');
+          return { state: christmasApp.snapshot(), button: button.outerHTML, disabled: button.disabled,
+            computedDisabled: button.matches(':disabled'), visibility: document.visibilityState,
+            dialogs: [...document.querySelectorAll('dialog[open]')].map(node => node.id),
+            disabledAncestors: [...document.querySelectorAll('[inert], [aria-disabled], fieldset[disabled]')].map(node => node.outerHTML.slice(0, 400)) };
+        });
+        console.error(JSON.stringify(report.switchFailure, null, 2));
+        await screenshot(page, 'switch-failure.png', { timeout: 10000 }).catch(() => {});
+        throw error;
+      }
       await page.waitForFunction(() => christmasApp.snapshot().renderer === 'simple');
       check(true, 'A running WebGPU scene can switch to Canvas and release its resources');
       report.manualCanvasSwitch = true;
