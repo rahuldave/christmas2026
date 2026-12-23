@@ -440,7 +440,15 @@ jobs:
           node-version: "22"
           cache: npm
       - uses: astral-sh/setup-uv@v10.4.2
+      - name: Use Ubuntu's primary package mirror
+        run: |
+          for source in /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+            if [ -f "$source" ]; then
+              sudo sed -i -E 's|https?://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' "$source"
+            fi
+          done
       - name: Install LLVM 20
+        timeout-minutes: 8
         run: |
           curl -fsSL https://apt.llvm.org/llvm.sh -o /tmp/install-llvm.sh
           sudo bash /tmp/install-llvm.sh 20
@@ -451,7 +459,9 @@ jobs:
           sh /tmp/install-blood.sh --version 0.0.19
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: npm ci
-      - run: npx playwright install --with-deps chromium firefox webkit
+      - name: Install browser engines and system libraries
+        timeout-minutes: 8
+        run: npx playwright install --with-deps chromium firefox webkit
       - name: Verify Blood, shaders, Wasm, browsers, guide and links
         run: npm run verify
       - uses: actions/upload-artifact@v7.0.2
