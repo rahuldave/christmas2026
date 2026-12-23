@@ -531,8 +531,9 @@ try {
   const args = process.platform === 'linux' ? ['--enable-unsafe-webgpu', '--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'] : [];
   const executablePath = flags.has('--bundled-chromium') ? undefined
     : process.env.BROWSER_EXECUTABLE || (existsSync(chrome) ? chrome : undefined);
-  browser = await chromium.launch({ headless: true,
-    ...(executablePath ? { executablePath } : { channel: 'chromium' }), args });
+  const browserOptions = { headless: true,
+    ...(executablePath ? { executablePath } : { channel: 'chromium' }), args };
+  browser = await chromium.launch(browserOptions);
   const context = await browser.newContext({ viewport: { width: 1440, height: 1180 }, reducedMotion: 'reduce', acceptDownloads: true });
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const page = await context.newPage();
@@ -731,10 +732,24 @@ try {
       await guide.close();
     }
     await context.close();
+    await browser.close();
+    browser = await chromium.launch(browserOptions);
 
     const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
     const mobile = await mobileContext.newPage(); mobile.on('pageerror', error => errors.push(error.message));
     await ready(mobile, base);
+    await mobile.evaluate(() => {
+      window.touchTrace = [];
+      for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'click']) {
+        document.addEventListener(type, event => {
+          const touch = event.changedTouches?.[0];
+          window.touchTrace.push({ type, target: event.target.closest('[data-gift]')?.dataset.gift || event.target.id || event.target.tagName,
+            x: touch?.clientX ?? event.clientX, y: touch?.clientY ?? event.clientY,
+            pointer: event.pointerId, prevented: event.defaultPrevented });
+          if (window.touchTrace.length > 100) window.touchTrace.shift();
+        }, true);
+      }
+    });
     check(await mobile.getByRole('button', { name: 'Make it yours' }).isVisible(), 'Phone layout keeps the card editor available');
     check(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Phone layout has no horizontal overflow');
     const mobileBox = await mobile.locator('#globe').boundingBox();
@@ -761,7 +776,8 @@ try {
       await mobile.getByRole('dialog', { name: 'A thank-you' }).waitFor({ state: 'visible' });
     } catch (error) {
       report.touchFailure = await mobile.evaluate(() => ({
-        state: christmasApp.snapshot(), scrollY,
+        state: christmasApp.snapshot(), scrollY, trace: window.touchTrace,
+        viewport: { scale: visualViewport.scale, offsetTop: visualViewport.offsetTop, offsetLeft: visualViewport.offsetLeft, width: innerWidth, height: innerHeight },
         dialogs: [...document.querySelectorAll('dialog[open]')].map(node => ({ id: node.id, text: node.innerText })),
         gifts: [...document.querySelectorAll('[data-gift]')].map(node => ({ gift: node.dataset.gift, rect: node.getBoundingClientRect().toJSON() })),
       }));
