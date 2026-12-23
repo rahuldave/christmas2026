@@ -745,14 +745,27 @@ try {
     for (let i = 1; i <= 8; i++) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: tx + i * 9, y: ty }] });
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     check(Math.abs((await mobile.evaluate(() => christmasApp.snapshot().yaw)) - beforeTouch) > 0.2, 'Touch dragging turns the globe');
-    await touch.detach();
-    await mobile.locator('[data-gift="1"]').tap();
-    await mobile.getByRole('dialog', { name: 'A thank-you' }).waitFor({ state: 'visible' });
+    await mobile.bringToFront();
+    await mobile.locator('[data-gift="1"]').scrollIntoViewIfNeeded();
+    try {
+      await mobile.locator('[data-gift="1"]').tap();
+      await mobile.getByRole('dialog', { name: 'A thank-you' }).waitFor({ state: 'visible' });
+    } catch (error) {
+      report.touchFailure = await mobile.evaluate(() => ({
+        state: christmasApp.snapshot(), scrollY,
+        dialogs: [...document.querySelectorAll('dialog[open]')].map(node => ({ id: node.id, text: node.innerText })),
+        gifts: [...document.querySelectorAll('[data-gift]')].map(node => ({ gift: node.dataset.gift, rect: node.getBoundingClientRect().toJSON() })),
+      }));
+      console.error(JSON.stringify(report.touchFailure, null, 2));
+      await screenshot(mobile, 'touch-failure.png', { timeout: 10000 }).catch(() => {});
+      throw error;
+    }
     check(true, 'Touch opens the presents');
     await mobile.getByRole('button', { name: 'Back to the globe' }).tap();
     await mobile.waitForFunction(() => document.activeElement?.dataset.gift === '1');
     check(true, 'Closing a present restores focus to the button that opened it');
     await screenshot(mobile, 'mobile.png');
+    await touch.detach();
     await mobileContext.close();
     await browser.close(); browser = null;
 
