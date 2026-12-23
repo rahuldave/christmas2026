@@ -735,7 +735,7 @@ try {
     }
     await context.close();
     await browser.close();
-    browser = await chromium.launch(browserOptions);
+    browser = await chromium.launch({ ...browserOptions, args: [] });
 
     const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
     const mobile = await mobileContext.newPage(); mobile.on('pageerror', error => errors.push(error.message));
@@ -749,6 +749,8 @@ try {
       };
     });
     await ready(mobile, base);
+    report.phone = { renderer: await mobile.evaluate(() => christmasApp.snapshot().renderer),
+      viewport: { width: 390, height: 844 }, nativeTouchGestures: true };
     await mobile.evaluate(() => {
       window.touchTrace = [];
       for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'click']) {
