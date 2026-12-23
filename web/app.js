@@ -102,6 +102,12 @@ function bindCanvas() {
   const canvas = renderer.canvas;
   const on = (event, fn, options = {}) => canvas.addEventListener(event, fn, { ...options, signal: canvasEvents.signal });
   let pointer = null;
+  canvasEvents.signal.addEventListener('abort', () => {
+    const held = pointer;
+    pointer = null;
+    canvas.classList.remove('dragging');
+    if (held && canvas.hasPointerCapture(held.id)) canvas.releasePointerCapture(held.id);
+  }, { once: true });
   function local(event) {
     const box = canvas.getBoundingClientRect();
     return { x: event.clientX - box.left, y: event.clientY - box.top, width: box.width, height: box.height };
@@ -150,6 +156,7 @@ function switchToSimple() {
   if (stopped || renderer?.kind === 'simple') return Promise.resolve();
   switching = (async () => {
     const canvas = renderer.canvas;
+    canvasEvents?.abort();
     renderer.destroy();
     renderer = await createRenderer(canvas, core, { simple: true });
     bindCanvas();

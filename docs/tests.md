@@ -422,6 +422,8 @@ When WebGPU is available, the suite renders an 8 by 8 image on the graphics card
 
 With WebGPU available, the suite deliberately stops the graphics device while PNG capture waits for its work to finish. It then checks the downloaded PNG and the switch to Canvas. It also confirms that every card field matches its value before capture.
 
+When the phone view uses WebGPU, the test stops its graphics device after four of eight touch moves. It checks that the replacement canvas uses `touch-action: pan-y`, the CSS setting that permits vertical page scrolling. It then finishes the gesture, opens a present by touch, and taps **Back to the globe** to close the message.
+
 The Mac browser checks require the real WebGPU drawing path. The verified local run used Google Chrome; the [setup page](run.md#run-the-checks) explains how to reproduce it. A small image comparison cannot prove that every pixel matches at every resolution. Screenshots and interaction checks cover the larger scene too.
 
 The browser suite saves `build/browser-results.json` and screenshots under `build/`. The full verification publishes a report as `verification.json` beside the app. The report identifies the tested browser engines and operating system.
@@ -737,6 +739,15 @@ try {
 
     const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
     const mobile = await mobileContext.newPage(); mobile.on('pageerror', error => errors.push(error.message));
+    await mobile.addInitScript(() => {
+      if (typeof GPUAdapter === 'undefined') return;
+      const request = GPUAdapter.prototype.requestDevice;
+      GPUAdapter.prototype.requestDevice = async function (...args) {
+        const device = await request.apply(this, args);
+        window.phoneTestDevice = device;
+        return device;
+      };
+    });
     await ready(mobile, base);
     await mobile.evaluate(() => {
       window.touchTrace = [];
@@ -757,7 +768,17 @@ try {
     const beforeTouch = await mobile.evaluate(() => christmasApp.snapshot().yaw);
     const tx = mobileBox.x + mobileBox.width * 0.42, ty = mobileBox.y + mobileBox.height * 0.45;
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tx, y: ty }] });
-    for (let i = 1; i <= 8; i++) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: tx + i * 9, y: ty }] });
+    for (let i = 1; i <= 8; i++) {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: tx + i * 9, y: ty }] });
+      if (i === 4 && (await mobile.evaluate(() => christmasApp.snapshot().renderer)) === 'webgpu') {
+        await mobile.evaluate(() => window.phoneTestDevice.destroy());
+        await mobile.waitForFunction(() => christmasApp.snapshot().renderer === 'simple'
+          && document.querySelector('#globe').dataset.ready === 'true');
+        check((await mobile.locator('#globe').evaluate(canvas => getComputedStyle(canvas).touchAction)) === 'pan-y',
+          'GPU loss during a phone drag releases capture and restores normal touch scrolling');
+        report.phoneLossRecovery = true;
+      }
+    }
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     check(Math.abs((await mobile.evaluate(() => christmasApp.snapshot().yaw)) - beforeTouch) > 0.2, 'Touch dragging turns the globe');
     await mobile.bringToFront();

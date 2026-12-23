@@ -307,6 +307,15 @@ try {
 
     const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
     const mobile = await mobileContext.newPage(); mobile.on('pageerror', error => errors.push(error.message));
+    await mobile.addInitScript(() => {
+      if (typeof GPUAdapter === 'undefined') return;
+      const request = GPUAdapter.prototype.requestDevice;
+      GPUAdapter.prototype.requestDevice = async function (...args) {
+        const device = await request.apply(this, args);
+        window.phoneTestDevice = device;
+        return device;
+      };
+    });
     await ready(mobile, base);
     await mobile.evaluate(() => {
       window.touchTrace = [];
@@ -327,7 +336,17 @@ try {
     const beforeTouch = await mobile.evaluate(() => christmasApp.snapshot().yaw);
     const tx = mobileBox.x + mobileBox.width * 0.42, ty = mobileBox.y + mobileBox.height * 0.45;
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tx, y: ty }] });
-    for (let i = 1; i <= 8; i++) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: tx + i * 9, y: ty }] });
+    for (let i = 1; i <= 8; i++) {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: tx + i * 9, y: ty }] });
+      if (i === 4 && (await mobile.evaluate(() => christmasApp.snapshot().renderer)) === 'webgpu') {
+        await mobile.evaluate(() => window.phoneTestDevice.destroy());
+        await mobile.waitForFunction(() => christmasApp.snapshot().renderer === 'simple'
+          && document.querySelector('#globe').dataset.ready === 'true');
+        check((await mobile.locator('#globe').evaluate(canvas => getComputedStyle(canvas).touchAction)) === 'pan-y',
+          'GPU loss during a phone drag releases capture and restores normal touch scrolling');
+        report.phoneLossRecovery = true;
+      }
+    }
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     check(Math.abs((await mobile.evaluate(() => christmasApp.snapshot().yaw)) - beforeTouch) > 0.2, 'Touch dragging turns the globe');
     await mobile.bringToFront();

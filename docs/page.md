@@ -26,6 +26,8 @@ The page stops drawing when the tab becomes hidden. It requests a frame when the
 
 `bindCanvas` handles pointer and keyboard events. A drag changes the Blood camera. The pointer must move more than six pixels to count as a drag instead of a click. A click asks Blood which present it hit.
 
+Pointer capture lets the canvas receive movement events even after the pointer moves outside the canvas. Stopping the canvas input handlers releases that capture and removes the `dragging` class. `switchToSimple` stops those handlers before destroying the old renderer. The replacement canvas permits vertical page scrolling by touch.
+
 Arrow keys turn the globe, plus and minus change zoom, and R resets the view when the canvas has focus. The buttons beside the greeting also open the presents. `openGift` reads the selected message and opens a standard HTML dialog.
 
 `action` applies a Blood action and refreshes the controls. `updateControls` changes the pause label and marks presents that have been opened.
@@ -164,6 +166,12 @@ function bindCanvas() {
   const canvas = renderer.canvas;
   const on = (event, fn, options = {}) => canvas.addEventListener(event, fn, { ...options, signal: canvasEvents.signal });
   let pointer = null;
+  canvasEvents.signal.addEventListener('abort', () => {
+    const held = pointer;
+    pointer = null;
+    canvas.classList.remove('dragging');
+    if (held && canvas.hasPointerCapture(held.id)) canvas.releasePointerCapture(held.id);
+  }, { once: true });
   function local(event) {
     const box = canvas.getBoundingClientRect();
     return { x: event.clientX - box.left, y: event.clientY - box.top, width: box.width, height: box.height };
@@ -212,6 +220,7 @@ function switchToSimple() {
   if (stopped || renderer?.kind === 'simple') return Promise.resolve();
   switching = (async () => {
     const canvas = renderer.canvas;
+    canvasEvents?.abort();
     renderer.destroy();
     renderer = await createRenderer(canvas, core, { simple: true });
     bindCanvas();

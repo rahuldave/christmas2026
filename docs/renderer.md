@@ -117,6 +117,9 @@ export async function createRenderer(canvas, core, { simple = false, onLost = ()
   }
   // A canvas cannot switch context types after WebGPU has claimed it.
   const fresh = canvas.cloneNode(false);
+  fresh.classList.remove('dragging');
+  delete fresh.dataset.ready;
+  delete fresh.dataset.renderer;
   canvas.replaceWith(fresh);
   canvas = fresh;
   const ctx = canvas.getContext('2d');
