@@ -434,7 +434,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, firefox, webkit } from 'playwright';
+import { chromium, devices, firefox, webkit } from 'playwright';
 import { startServer } from './server.mjs';
 import { encodeCard } from '../web/card-codec.js';
 
@@ -735,10 +735,14 @@ try {
     }
     await context.close();
     await browser.close();
-    browser = await chromium.launch({ ...browserOptions, args: [], headless: process.env.BROWSER_PHONE_HEADED !== '1',
-      ...(process.env.BROWSER_PHONE_CHANNEL ? { executablePath: undefined, channel: process.env.BROWSER_PHONE_CHANNEL } : {}) });
+    browser = await chromium.launch({ ...browserOptions, args: [] });
 
-    const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+    const mobileContext = await browser.newContext({ ...devices['Pixel 7'], viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, reducedMotion: 'reduce' });
+    const control = await mobileContext.newPage();
+    await control.setContent('<button id="control">Tap me</button><output id="count">0</output><script>document.querySelector("button").addEventListener("click", () => document.querySelector("output").textContent = "1")</script>');
+    await control.locator('#control').tap();
+    check(await control.locator('#count').innerText() === '1', 'Phone touch input activates a standard HTML button');
+    await control.close();
     const mobile = await mobileContext.newPage(); mobile.on('pageerror', error => errors.push(error.message));
     await mobile.addInitScript(() => {
       if (typeof GPUAdapter === 'undefined') return;
@@ -751,7 +755,7 @@ try {
     });
     await ready(mobile, base);
     report.phone = { renderer: await mobile.evaluate(() => christmasApp.snapshot().renderer), browser: browser.version(),
-      viewport: { width: 390, height: 844 }, nativeTouchGestures: true, headless: process.env.BROWSER_PHONE_HEADED !== '1' };
+      viewport: { width: 390, height: 844 }, nativeTouchGestures: true };
     await mobile.evaluate(() => {
       window.touchTrace = [];
       for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'click']) {
@@ -767,12 +771,7 @@ try {
     });
     check(await mobile.getByRole('button', { name: 'Make it yours' }).isVisible(), 'Phone layout keeps the card editor available');
     check(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Phone layout has no horizontal overflow');
-    const touch = await mobileContext.newCDPSession(mobile);
-    report.phone.focusBefore = await mobile.evaluate(() => document.hasFocus());
     await mobile.bringToFront();
-    await touch.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-    report.phone.focusAfter = await mobile.evaluate(() => document.hasFocus());
     try {
       await touchTap(mobile.getByRole('button', { name: 'Make it yours' }));
       await mobile.locator('#editor-dialog').waitFor({ state: 'visible' });
@@ -786,6 +785,7 @@ try {
         visibility: document.visibilityState })), null, 2));
       throw error;
     }
+    const touch = await mobileContext.newCDPSession(mobile);
     await mobile.locator('#globe').scrollIntoViewIfNeeded();
     const mobileBox = await mobile.locator('#globe').boundingBox();
     const beforeTouch = await mobile.evaluate(() => christmasApp.snapshot().yaw);
@@ -809,13 +809,7 @@ try {
     await mobile.bringToFront();
     await screenshot(mobile, 'mobile-after-drag.png', { fullPage: false });
     async function touchTap(locator) {
-      await locator.scrollIntoViewIfNeeded();
-      const box = await locator.boundingBox();
-      assert.ok(box, 'The touch target is visible');
-      await touch.send('Input.synthesizeTapGesture', {
-        x: box.x + box.width / 2, y: box.y + box.height / 2,
-        duration: 80, gestureSourceType: 'touch',
-      });
+      await locator.tap();
     }
     try {
       await touchTap(mobile.locator('[data-gift="1"]'));

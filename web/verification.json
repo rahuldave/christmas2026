@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-23T20:33:55.991Z",
+  "checkedAt": "2026-12-23T20:38:39.736Z",
   "platform": "darwin 24.2.0 arm64",
   "compiler": "blood 0.0.19 (#54f5e63e, store vintage #c0ae8ad1)",
   "wasm": {
@@ -57,6 +57,7 @@
       "Code guide page opens: tests.html",
       "Code guide page opens: wasm.html",
       "The guide embeds and controls the real compiled Blood scene",
+      "Phone touch input activates a standard HTML button",
       "Phone layout keeps the card editor available",
       "Phone layout has no horizontal overflow",
       "Native phone taps open and close the editor before any drag",
@@ -109,10 +110,7 @@
         "width": 390,
         "height": 844
       },
-      "nativeTouchGestures": true,
-      "headless": true,
-      "focusBefore": true,
-      "focusAfter": true
+      "nativeTouchGestures": true
     },
     "phoneLossRecovery": true,
     "errors": []
