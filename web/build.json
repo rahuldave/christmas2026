@@ -5,7 +5,7 @@
   "linker": "LLD 22.1.2 (https://github.com/rust-lang/llvm-project.git 1cb4e3833c1919c2e6fb579a23ac0e2b22587b7e)",
   "wasm": {
     "bytes": 520399,
-    "sha256": "e1184c3fe91e1902e54877a47019c9282bbef513aa75fca643b1b83b7f62461a"
+    "sha256": "d1ba1fa08c333bb7418f5deb9fc58dad7a5749482cbaa51e4d163fd2fd31ee50"
   },
   "shader": {
     "bytes": 12821,
