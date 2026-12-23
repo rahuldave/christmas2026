@@ -204,9 +204,18 @@ try {
     await ready(page, base + '#card=2z.incomplete');
     check((await page.locator('#status').innerText()).includes('could not be read'), 'Malformed card links show a useful message');
     check((await page.evaluate(() => christmasApp.snapshot().errors.length)) === 0, 'No uncaptured GPU errors');
-    await page.getByRole('button', { name: 'Simpler scene', exact: true }).click();
-    await page.waitForFunction(() => christmasApp.snapshot().renderer === 'simple');
-    check(true, 'A running WebGPU scene can switch to Canvas and release its resources');
+    const switchButton = page.locator('#simple-view');
+    if ((await page.evaluate(() => christmasApp.snapshot().renderer)) === 'webgpu') {
+      await switchButton.click();
+      await page.waitForFunction(() => christmasApp.snapshot().renderer === 'simple');
+      check(true, 'A running WebGPU scene can switch to Canvas and release its resources');
+      report.manualCanvasSwitch = true;
+    } else {
+      assert.equal(await page.evaluate(() => christmasApp.snapshot().renderer), 'simple');
+      assert.ok(await switchButton.isDisabled());
+      check(true, 'Automatic Canvas fallback leaves the card usable and disables a second switch');
+      report.manualCanvasSwitch = false;
+    }
 
     const lossPage = await context.newPage();
     lossPage.on('pageerror', error => errors.push(error.message));
