@@ -326,19 +326,34 @@ try {
           const touch = event.changedTouches?.[0];
           window.touchTrace.push({ type, target: event.target.closest('[data-gift]')?.dataset.gift || event.target.id || event.target.tagName,
             x: touch?.clientX ?? event.clientX, y: touch?.clientY ?? event.clientY,
-            pointer: event.pointerId, prevented: event.defaultPrevented });
+            pointer: event.pointerId, primary: event.isPrimary, pointerType: event.pointerType,
+            touches: event.touches?.length, trusted: event.isTrusted, prevented: event.defaultPrevented });
           if (window.touchTrace.length > 100) window.touchTrace.shift();
         }, true);
       }
     });
     check(await mobile.getByRole('button', { name: 'Make it yours' }).isVisible(), 'Phone layout keeps the card editor available');
     check(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Phone layout has no horizontal overflow');
-    const mobileBox = await mobile.locator('#globe').boundingBox();
     const touch = await mobileContext.newCDPSession(mobile);
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    try {
+      await touchTap(mobile.getByRole('button', { name: 'Make it yours' }));
+      await mobile.locator('#editor-dialog').waitFor({ state: 'visible' });
+      await touchTap(mobile.getByRole('button', { name: 'Close the card editor' }));
+      await mobile.locator('#editor-dialog').waitFor({ state: 'hidden' });
+      check(true, 'Native phone taps open and close the editor before any drag');
+    } catch (error) {
+      console.error(JSON.stringify(await mobile.evaluate(() => ({ phase: 'before-drag', trace: window.touchTrace,
+        maxTouchPoints: navigator.maxTouchPoints, visibility: document.visibilityState })), null, 2));
+      throw error;
+    }
+    await mobile.locator('#globe').scrollIntoViewIfNeeded();
+    const mobileBox = await mobile.locator('#globe').boundingBox();
     const beforeTouch = await mobile.evaluate(() => christmasApp.snapshot().yaw);
     const tx = mobileBox.x + mobileBox.width * 0.42, ty = mobileBox.y + mobileBox.height * 0.45;
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tx, y: ty }] });
     for (let i = 1; i <= 8; i++) {
+      await pause(35);
       await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: tx + i * 9, y: ty }] });
       if (i === 4 && (await mobile.evaluate(() => christmasApp.snapshot().renderer)) === 'webgpu') {
         await mobile.evaluate(() => window.phoneTestDevice.destroy());
@@ -349,6 +364,7 @@ try {
         report.phoneLossRecovery = true;
       }
     }
+    await pause(120);
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     check(Math.abs((await mobile.evaluate(() => christmasApp.snapshot().yaw)) - beforeTouch) > 0.2, 'Touch dragging turns the globe');
     await mobile.bringToFront();

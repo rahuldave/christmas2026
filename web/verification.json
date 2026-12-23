@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-23T20:03:03.214Z",
+  "checkedAt": "2026-12-23T20:10:38.111Z",
   "platform": "darwin 24.2.0 arm64",
   "compiler": "blood 0.0.19 (#54f5e63e, store vintage #c0ae8ad1)",
   "wasm": {
@@ -59,6 +59,7 @@
       "The guide embeds and controls the real compiled Blood scene",
       "Phone layout keeps the card editor available",
       "Phone layout has no horizontal overflow",
+      "Native phone taps open and close the editor before any drag",
       "GPU loss during a phone drag releases capture and restores normal touch scrolling",
       "Touch dragging turns the globe",
       "Touch opens the presents",
