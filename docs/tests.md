@@ -500,9 +500,19 @@ async function compareGpu(page, base) {
 }
 
 async function savePicture(page, label) {
-  const downloadEvent = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save a picture' }).click();
-  const download = await downloadEvent;
+  let download;
+  try {
+    [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Save a picture' }).click(),
+    ]);
+  } catch (error) {
+    report.failure = { picture: label, status: await page.locator('#status').innerText(),
+      state: await page.evaluate(() => christmasApp.snapshot()) };
+    console.error(JSON.stringify(report.failure, null, 2));
+    await screenshot(page, 'picture-failure.png', { timeout: 10000 }).catch(() => {});
+    throw error;
+  }
   const path = join(root, `build/${label}-card.png`);
   await download.saveAs(path);
   const bytes = readFileSync(path);
