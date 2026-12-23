@@ -746,9 +746,18 @@ try {
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     check(Math.abs((await mobile.evaluate(() => christmasApp.snapshot().yaw)) - beforeTouch) > 0.2, 'Touch dragging turns the globe');
     await mobile.bringToFront();
-    await mobile.locator('[data-gift="1"]').scrollIntoViewIfNeeded();
+    await screenshot(mobile, 'mobile-after-drag.png', { fullPage: false });
+    async function touchTap(locator) {
+      await locator.scrollIntoViewIfNeeded();
+      const box = await locator.boundingBox();
+      assert.ok(box, 'The touch target is visible');
+      await touch.send('Input.synthesizeTapGesture', {
+        x: box.x + box.width / 2, y: box.y + box.height / 2,
+        duration: 80, gestureSourceType: 'touch',
+      });
+    }
     try {
-      await mobile.locator('[data-gift="1"]').tap();
+      await touchTap(mobile.locator('[data-gift="1"]'));
       await mobile.getByRole('dialog', { name: 'A thank-you' }).waitFor({ state: 'visible' });
     } catch (error) {
       report.touchFailure = await mobile.evaluate(() => ({
@@ -761,7 +770,7 @@ try {
       throw error;
     }
     check(true, 'Touch opens the presents');
-    await mobile.getByRole('button', { name: 'Back to the globe' }).tap();
+    await touchTap(mobile.getByRole('button', { name: 'Back to the globe' }));
     await mobile.waitForFunction(() => document.activeElement?.dataset.gift === '1');
     check(true, 'Closing a present restores focus to the button that opened it');
     await screenshot(mobile, 'mobile.png');
