@@ -1,10 +1,10 @@
 {
-  "checkedAt": "2026-12-23T18:17:57.703Z",
+  "checkedAt": "2026-12-23T18:27:12.681Z",
   "platform": "darwin 24.2.0 arm64",
   "compiler": "blood 0.0.19 (#54f5e63e, store vintage #c0ae8ad1)",
   "wasm": {
     "bytes": 520399,
-    "sha256": "e1184c3fe91e1902e54877a47019c9282bbef513aa75fca643b1b83b7f62461a"
+    "sha256": "d1ba1fa08c333bb7418f5deb9fc58dad7a5749482cbaa51e4d163fd2fd31ee50"
   },
   "blood": [
     "fresh native tests",

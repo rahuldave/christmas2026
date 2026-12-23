@@ -7,6 +7,7 @@ import { platform, release, arch } from 'node:os';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { blood } = toolchain();
 run('node', ['tools/build.mjs', '--source-only'], root);
+run(blood, ['pkg', 'fetch'], root);
 run(blood, ['test', '--engine', 'native'], root, { ...process.env, BLOOD_NO_VERDICT_CACHE: '1' });
 run(blood, ['check'], root);
 run(blood, ['lint'], root);
