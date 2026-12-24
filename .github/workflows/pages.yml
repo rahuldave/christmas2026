@@ -58,6 +58,7 @@ jobs:
           name: christmas-verification
           path: |
             build/browser-results.json
+            build/compatibility-results.json
             web/verification.json
             build/*.png
           retention-days: 7

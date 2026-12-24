@@ -1,10 +1,10 @@
 {
-  "checkedAt": "2026-12-23T20:38:39.736Z",
+  "checkedAt": "2026-12-24T03:26:38.302Z",
   "platform": "darwin 24.2.0 arm64",
   "compiler": "blood 0.0.19 (#54f5e63e, store vintage #c0ae8ad1)",
   "wasm": {
-    "bytes": 520399,
-    "sha256": "d1ba1fa08c333bb7418f5deb9fc58dad7a5749482cbaa51e4d163fd2fd31ee50"
+    "bytes": 521152,
+    "sha256": "4d104f66975b144ba7e9cd61cc3747263739e9652f95249724ee2a45fae6705d"
   },
   "blood": [
     "fresh native tests",
@@ -37,16 +37,17 @@
       "Shared messages are displayed as text, including HTML-shaped input",
       "Malformed card links show a useful message",
       "No uncaptured GPU errors",
-      "A running WebGPU scene can switch to Canvas and release its resources",
+      "A running 3D scene can switch to Canvas and release its resources",
       "Canvas controls open presents after a graphics switch and preserve the whole card",
       "recovered exports a rendered PNG card",
-      "A GPU lost during picture export retries with Canvas and preserves every message",
+      "A GPU lost during picture export retries with the same 3D scene in WebGL and preserves every message",
       "The guide lab controls the real Blood camera, snow and lights",
       "The guide lab resumes the same scene clock",
       "Code guide page opens: build.html",
       "Code guide page opens: fallback.html",
       "Code guide page opens: index.html",
       "Code guide page opens: model.html",
+      "Code guide page opens: music.html",
       "Code guide page opens: page.html",
       "Code guide page opens: pictures.html",
       "Code guide page opens: reference.html",
@@ -77,13 +78,13 @@
       {
         "engine": "firefox",
         "version": "162.0.1",
-        "renderer": "simple",
+        "renderer": "webgl",
         "fallback": true
       },
       {
         "engine": "webkit",
         "version": "27.2",
-        "renderer": "simple",
+        "renderer": "webgl",
         "fallback": true
       }
     ],
@@ -113,6 +114,179 @@
       "nativeTouchGestures": true
     },
     "phoneLossRecovery": true,
+    "errors": []
+  },
+  "compatibility": {
+    "checks": [
+      "chromium keeps the real 3D scene when WebGPU is unavailable",
+      "chromium WebGL agrees with the Blood CPU reference",
+      "chromium waits for the recipient before starting audio",
+      "chromium previews and stops the selected MIDI tune",
+      "chromium saves the music choice in the shared URL",
+      "chromium recipient can play and stop the tune",
+      "chromium offers a real downloadable MIDI file",
+      "chromium renders audible, unclipped MIDI notes for tune 1",
+      "chromium renders audible, unclipped MIDI notes for tune 2",
+      "The short MIDI excerpt stops by itself",
+      "WebGPU and WebGL keep the same artwork for palette 0",
+      "WebGPU and WebGL keep the same artwork for palette 1",
+      "WebGPU and WebGL keep the same artwork for palette 2",
+      "WebGL context loss releases an active pointer before the final fallback",
+      "WebGL context loss keeps every card field and usable presents",
+      "A WebGPU startup failure also keeps the same 3D artwork",
+      "Graphics diagnostics retain the actual startup failure",
+      "firefox keeps the real 3D scene when WebGPU is unavailable",
+      "firefox WebGL agrees with the Blood CPU reference",
+      "firefox waits for the recipient before starting audio",
+      "firefox previews and stops the selected MIDI tune",
+      "firefox saves the music choice in the shared URL",
+      "firefox recipient can play and stop the tune",
+      "firefox offers a real downloadable MIDI file",
+      "firefox renders audible, unclipped MIDI notes for tune 1",
+      "firefox renders audible, unclipped MIDI notes for tune 2",
+      "webkit keeps the real 3D scene when WebGPU is unavailable",
+      "webkit WebGL agrees with the Blood CPU reference",
+      "webkit waits for the recipient before starting audio",
+      "webkit previews and stops the selected MIDI tune",
+      "webkit saves the music choice in the shared URL",
+      "webkit recipient can play and stop the tune",
+      "webkit offers a real downloadable MIDI file",
+      "webkit renders audible, unclipped MIDI notes for tune 1",
+      "webkit renders audible, unclipped MIDI notes for tune 2"
+    ],
+    "engines": [
+      {
+        "engine": "chromium",
+        "version": "159.0.8154.113",
+        "renderer": "webgl",
+        "music": true,
+        "device": "desktop"
+      },
+      {
+        "engine": "firefox",
+        "version": "162.0.1",
+        "renderer": "webgl",
+        "music": true,
+        "device": "desktop"
+      },
+      {
+        "engine": "webkit",
+        "version": "27.2",
+        "renderer": "webgl",
+        "music": true,
+        "device": "iPhone 11 browser emulation; no physical phone"
+      }
+    ],
+    "pixels": [
+      {
+        "engine": "chromium",
+        "comparison": "CPU",
+        "mean": 0,
+        "max": 0,
+        "pixels": 64
+      },
+      {
+        "engine": "chromium",
+        "comparison": "WebGPU vs WebGL",
+        "palette": 0,
+        "lights": true,
+        "yaw": -0.16,
+        "pitch": 0.23,
+        "mean": 0,
+        "max": 0,
+        "badFraction": 0,
+        "pixels": 12288
+      },
+      {
+        "engine": "chromium",
+        "comparison": "WebGPU vs WebGL",
+        "palette": 1,
+        "lights": true,
+        "yaw": -0.8,
+        "pitch": 0.4,
+        "mean": 0,
+        "max": 0,
+        "badFraction": 0,
+        "pixels": 12288
+      },
+      {
+        "engine": "chromium",
+        "comparison": "WebGPU vs WebGL",
+        "palette": 2,
+        "lights": false,
+        "yaw": 0.6,
+        "pitch": 0.7,
+        "mean": 0,
+        "max": 0,
+        "badFraction": 0,
+        "pixels": 12288
+      },
+      {
+        "engine": "firefox",
+        "comparison": "CPU",
+        "mean": 0,
+        "max": 0,
+        "pixels": 64
+      },
+      {
+        "engine": "webkit",
+        "comparison": "CPU",
+        "mean": 0,
+        "max": 0,
+        "pixels": 64
+      }
+    ],
+    "audio": [
+      {
+        "engine": "chromium",
+        "id": 1,
+        "duration": 9.230768000000001,
+        "rms": 0.03044114203219055,
+        "peak": 0.10230645537376404,
+        "rate": 22050
+      },
+      {
+        "engine": "chromium",
+        "id": 2,
+        "duration": 7.999998,
+        "rms": 0.03053682052337243,
+        "peak": 0.10147267580032349,
+        "rate": 22050
+      },
+      {
+        "engine": "firefox",
+        "id": 1,
+        "duration": 9.230768000000001,
+        "rms": 0.030447363412579042,
+        "peak": 0.10216446220874786,
+        "rate": 22050
+      },
+      {
+        "engine": "firefox",
+        "id": 2,
+        "duration": 7.999998,
+        "rms": 0.030536745459390318,
+        "peak": 0.10146930068731308,
+        "rate": 22050
+      },
+      {
+        "engine": "webkit",
+        "id": 1,
+        "duration": 9.230768000000001,
+        "rms": 0.03044114238265868,
+        "peak": 0.10230650007724762,
+        "rate": 22050
+      },
+      {
+        "engine": "webkit",
+        "id": 2,
+        "duration": 7.999998,
+        "rms": 0.030536820468975247,
+        "peak": 0.10147266834974289,
+        "rate": 22050
+      }
+    ],
+    "target": "local site at /christmas2026/",
     "errors": []
   }
 }

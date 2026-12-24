@@ -12,6 +12,7 @@ pub struct Card {
     pub snow: f32
     pub lights: bool
     pub seed: u32
+    pub music: u32 = 0
 }
 
 pub fn default_card() -> Card {
@@ -26,6 +27,7 @@ pub fn default_card() -> Card {
         snow: 0.55
         lights: true
         seed: 26
+        music: 0
     }
 }
 
@@ -44,7 +46,7 @@ pub fn valid_card(c: Card) -> bool {
         && text_fits(c.greeting, 280)
         && text_fits(c.memory, 240) && text_fits(c.thanks, 240) && text_fits(c.wish, 240)
         && c.palette < 3 && c.snow.is_finite() && c.snow >= 0.0 && c.snow <= 1.0
-        && c.seed <= 65535
+        && c.seed <= 65535 && c.music <= 2
 }
 
 pub struct Scene {

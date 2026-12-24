@@ -160,11 +160,11 @@ The JavaScript wrapper below contains the matching calls. A Blood slice becomes 
 
 <!-- SOURCE: web/blood.js -->
 ```javascript
-import { validateCard, MAX_CARD_BYTES } from './card-codec.js';
+import { validateCard, MAX_CARD_BYTES } from './card-codec.js?v=1.1.0';
 
 export async function openBlood({ bytes, reduced = false } = {}) {
   if (!bytes) {
-    const response = await fetch(new URL('app.wasm', import.meta.url));
+    const response = await fetch(new URL('app.wasm?v=1.1.0', import.meta.url));
     if (!response.ok) throw Error('The card could not load. Please try again.');
     bytes = await response.arrayBuffer();
   }

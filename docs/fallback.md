@@ -2,9 +2,9 @@
 title: Draw the simpler scene
 ---
 
-`web/simple-scene.js` draws a two-dimensional snow globe with the browser's Canvas 2D drawing commands. The card uses it when WebGPU is unavailable or when the visitor chooses **Simpler scene**. It still runs the compiled Blood program for card and scene state.
+`web/simple-scene.js` draws a two-dimensional snow globe with the browser's Canvas 2D drawing commands. The card uses it when both WebGPU and WebGL 2 fail or when the visitor chooses **Simpler scene**. It runs the compiled Blood program for card and scene state.
 
-The simpler scene has the same greeting, presents, editing, sharing, and picture download. Its drawing is an illustration with small changes in position when the camera turns. It does not reproduce the three-dimensional lighting and perspective of the WebGPU picture.
+The simpler scene has the same greeting, presents, editing, sharing, picture download, and optional music. Its drawing is an illustration with small changes in position when the camera turns. It does not reproduce the three-dimensional lighting and perspective of the WebGPU or WebGL 2 picture.
 
 ## Draw the illustration
 
@@ -18,7 +18,7 @@ The cabin windows glow when the card's lights setting is on. The palette chooses
 
 `core` is the wrapper returned by `openBlood` in [`web/blood.js`](wasm.md#allocate-memory-once). The illustration uses `core.giftPoint` for present positions and `core.snowPoint` for particle positions. Those functions call the compiled Wasm exports, so the illustration shares the app's camera, time, pause, and shake state.
 
-The present buttons beside the greeting work in both drawing paths. The visitor does not need to click a small shape inside the globe.
+The present buttons beside the greeting work in all drawing paths. The visitor does not need to click a small shape inside the globe.
 
 ## Read the drawing code
 

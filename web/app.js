@@ -1,7 +1,8 @@
-import { openBlood } from './blood.js';
-import { createRenderer } from './renderer.js';
-import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js';
-import { makePicture } from './picture.js';
+import { openBlood } from './blood.js?v=1.1.0';
+import { createRenderer } from './renderer.js?v=1.1.0';
+import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.1.0';
+import { makePicture } from './picture.js?v=1.1.0';
+import { TUNES, createMusicPlayer } from './music.js?v=1.1.0';
 
 const $ = id => document.getElementById(id);
 const form = $('editor-form');
@@ -12,6 +13,7 @@ const dialogOpeners = new Map();
 let core, renderer, raf = 0, lastPaint = 0, stopped = false, switching = null;
 let canvasEvents;
 let currentShare = '';
+const music = createMusicPlayer(updateMusic);
 
 function listen(node, type, fn, options = {}) {
   node.addEventListener(type, fn, { ...options, signal: events.signal });
@@ -44,6 +46,8 @@ function fillForm() {
   form.elements.palette.value = String(card.palette);
   form.elements.snow.value = String(Math.round(card.snow * 100));
   form.elements.lights.checked = card.lights;
+  form.elements.music.value = String(card.music);
+  updateMusic();
   $('editor-error').textContent = '';
   updateCounts();
 }
@@ -53,7 +57,27 @@ function formCard() {
   card.palette = Number(form.elements.palette.value);
   card.snow = Number(form.elements.snow.value) / 100;
   card.lights = form.elements.lights.checked;
+  card.music = Number(form.elements.music.value);
   return validateCard(card);
+}
+function updateMusic() {
+  if (!core || stopped) return;
+  const tune = TUNES[core.card.music];
+  const state = music.snapshot();
+  $('music-controls').hidden = !tune.file;
+  $('play-music').textContent = state.playing === tune.id && tune.file ? 'Stop music' : 'Play ' + tune.title;
+  $('play-music').setAttribute('aria-pressed', String(state.playing === tune.id && !!tune.file));
+  $('play-music').disabled = state.loading;
+  if (tune.file) $('midi-download').href = tune.file;
+  const preview = Number(form.elements.music.value);
+  $('preview-music').disabled = !preview || state.loading;
+  $('preview-music').textContent = state.playing === preview && preview ? 'Stop music' : 'Preview music';
+}
+async function playMusic(choice) {
+  try {
+    if (music.snapshot().playing === choice) music.stop();
+    else await music.play(choice);
+  } catch (error) { report(error.message, true); }
 }
 function updateControls() {
   const state = core.snapshot();
@@ -80,7 +104,7 @@ function paint(now) {
     renderer.canvas.dataset.renderer = renderer.kind;
     if (!core.snapshot().paused) requestPaint();
   } catch (error) {
-    if (renderer.kind === 'webgpu') switchToSimple();
+    if (renderer.kind !== 'simple') switchRenderer(renderer.kind === 'webgl');
     else report('The scene stopped drawing. Reload the page to try again.', true);
   }
 }
@@ -151,17 +175,17 @@ function bindCanvas() {
     else if (event.key.toLowerCase() === 'r') { event.preventDefault(); action(3); }
   });
 }
-function switchToSimple() {
+function switchRenderer(simple = false) {
   if (switching) return switching;
-  if (stopped || renderer?.kind === 'simple') return Promise.resolve();
+  if (!renderer || stopped || renderer?.kind === 'simple' || (!simple && renderer?.kind === 'webgl')) return Promise.resolve();
   switching = (async () => {
     const canvas = renderer.canvas;
     canvasEvents?.abort();
     renderer.destroy();
-    renderer = await createRenderer(canvas, core, { simple: true });
+    renderer = await createRenderer(canvas, core, { simple, webgl: true, onLost: () => switchRenderer(true) });
     bindCanvas();
-    $('simple-view').textContent = 'Simpler scene on';
-    $('simple-view').disabled = true;
+    if (renderer.kind === 'simple' && !simple) report('This browser is showing the illustrated scene. Your messages are unchanged.');
+    if (renderer.kind === 'simple') { $('simple-view').textContent = 'Simpler scene on'; $('simple-view').disabled = true; }
     requestPaint();
   })().finally(() => { switching = null; });
   return switching;
@@ -179,21 +203,27 @@ async function start() {
   if (incoming) core.setCard(incoming);
   fillLetter(core.card);
   renderer = await createRenderer($('globe'), core, {
-    simple: new URLSearchParams(location.search).get('view') === 'simple', onLost: () => switchToSimple(),
+    simple: new URLSearchParams(location.search).get('view') === 'simple',
+    webgl: new URLSearchParams(location.search).get('view') === 'webgl',
+    onLost: () => switchRenderer(renderer?.kind === 'webgl'),
   });
   if (renderer.kind === 'simple') { $('simple-view').textContent = 'Simpler scene on'; $('simple-view').disabled = true; }
-  bindCanvas(); updateControls();
+  bindCanvas(); updateControls(); updateMusic();
+  if (renderer.kind === 'simple' && new URLSearchParams(location.search).get('view') !== 'simple') report('This browser is showing the illustrated scene. Your messages are unchanged.');
   $('scene-loading').hidden = true;
   document.body.dataset.ready = 'true';
   requestPaint();
 
   listen($('edit-card'), 'click', () => { fillForm(); showDialog('editor-dialog', $('edit-card')); });
   listen(form, 'input', updateCounts);
+  listen(form.elements.music, 'change', () => { music.stop(); updateMusic(); });
+  listen($('preview-music'), 'click', () => playMusic(Number(form.elements.music.value)));
+  listen($('play-music'), 'click', () => playMusic(core.card.music));
   listen(form, 'submit', async event => {
     event.preventDefault();
     try {
       const card = formCard();
-      core.setCard(card); fillLetter(card);
+      music.stop(); core.setCard(card); fillLetter(card); updateMusic();
       await updateURL(core.card);
       $('editor-dialog').close(); requestPaint();
       report('Your card is ready. Share it with someone lovely.');
@@ -201,6 +231,7 @@ async function start() {
   });
   for (const button of document.querySelectorAll('[data-close]')) listen(button, 'click', () => $(button.dataset.close).close());
   for (const dialog of document.querySelectorAll('dialog')) listen(dialog, 'close', () => {
+    if (dialog.id === 'editor-dialog') { music.stop(); updateMusic(); }
     const opener = dialogOpeners.get(dialog.id);
     if (opener?.isConnected) opener.focus({ preventScroll: true });
     dialogOpeners.delete(dialog.id);
@@ -209,7 +240,7 @@ async function start() {
   listen($('shake'), 'click', () => { action(1); report('A little more snow, a little more wonder.'); });
   listen($('motion'), 'click', () => action(2));
   listen($('reset-view'), 'click', () => action(3));
-  listen($('simple-view'), 'click', switchToSimple);
+  listen($('simple-view'), 'click', () => switchRenderer(true));
   listen($('share-card'), 'click', async () => {
     try {
       currentShare = await updateURL(core.card);
@@ -238,13 +269,14 @@ async function start() {
     const button = $('save-picture');
     button.disabled = true;
     try {
-      const drawing = renderer;
       let blob;
-      try { blob = await makePicture(drawing, core.card); }
-      catch (error) {
-        if (drawing.kind !== 'webgpu') throw error;
-        await switchToSimple();
-        blob = await makePicture(renderer, core.card);
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const drawing = renderer;
+        try { blob = await makePicture(drawing, core.card); break; }
+        catch (error) {
+          if (drawing.kind === 'simple' || attempt === 2) throw error;
+          await switchRenderer(drawing.kind === 'webgl');
+        }
       }
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a'); link.href = url; link.download = 'christmas-2026.png'; link.click();
@@ -255,25 +287,25 @@ async function start() {
   });
   listen(window, 'resize', requestPaint);
   listen(document, 'visibilitychange', () => {
-    if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
+    if (document.hidden) { music.stop(); cancelAnimationFrame(raf); raf = 0; }
     else requestPaint();
   });
   listen(window, 'hashchange', async () => {
     try {
       const card = await decodeCard(location.hash);
-      if (card) { core.setCard(card); fillLetter(core.card); requestPaint(); report('Your Christmas card is open.'); }
+      if (card) { music.stop(); core.setCard(card); fillLetter(core.card); updateMusic(); requestPaint(); report('Your Christmas card is open.'); }
     } catch (error) { report(error.message, true); }
   });
   listen(window, 'pagehide', event => {
-    cancelAnimationFrame(raf); raf = 0;
+    music.stop(); cancelAnimationFrame(raf); raf = 0;
     if (!event.persisted) {
-      stopped = true; events.abort(); canvasEvents?.abort(); renderer.destroy(); core.close();
+      stopped = true; events.abort(); canvasEvents?.abort(); renderer.destroy(); core.close(); music.close();
     }
   });
   listen(window, 'pageshow', event => { if (event.persisted) requestPaint(); });
   // A read-only inspection surface for the guide and browser regression tests.
   window.christmasApp = Object.freeze({
-    snapshot: () => ({ ...core.snapshot(), card: core.card, renderer: renderer.kind, errors: [...renderer.validationErrors], memoryBytes: core.memoryBytes }),
+    snapshot: () => ({ ...core.snapshot(), card: core.card, renderer: renderer.kind, errors: [...renderer.validationErrors], diagnostics: [...renderer.diagnostics], music: music.snapshot(), memoryBytes: core.memoryBytes }),
     giftPoint: i => { const box = renderer.canvas.getBoundingClientRect(); return core.giftPoint(i, box.width, box.height); },
   });
 }

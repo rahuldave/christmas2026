@@ -2,7 +2,7 @@
 title: Build and publish the website
 ---
 
-The build produces the app's WebAssembly (Wasm) file, shader files, and code guide. It then copies an explicit list of app files into the website folder. Compiler stores and package caches stay outside the published site.
+The build produces the app's WebAssembly (Wasm) file, shader files, two MIDI files, and code guide. It then copies an explicit list of app files into the website folder. Compiler stores and package caches stay outside the published site.
 
 ## Select the tools
 
@@ -64,7 +64,7 @@ export function toolchain() {
 
 `tools/build.mjs` copies the authored shader into a Blood string constant. It writes that constant to `generated/scene.blood`, so the native preparation program and Wasm program use the same shader source. The preparation program, [`main.blood`](shader.md#prepare-the-browser-and-metal-versions), writes the browser shader, Metal shader, controls description, and a small CPU reference image.
 
-The script fetches the locked packages, builds and runs `christmas.main`, and compiles the app to Wasm. It validates the module and rejects any Wasm imports. It also writes the compiler details, export names, and output hashes to `web/build.json`.
+The script fetches the locked packages, builds and runs `christmas.main`, and compiles the app to Wasm. It also builds the MIDI files and translates the assembled shader for WebGL 2. It validates the Wasm module and rejects any imports. It writes compiler details, export names, translator version, and output hashes to `web/build.json`.
 
 The `--source-only` option refreshes the generated constant before Blood tests. The `--wasm-only` option skips the native preparation program and is intended for work that does not change the shader. A full verification always runs the preparation program.
 
@@ -77,6 +77,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { toolchain, run, output } from './toolchain.mjs';
+import { translateScene } from './shader-gl.mjs';
+import { buildMusic } from './music.mjs';
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { blood, version, cc, linker, env } = toolchain();
@@ -99,6 +101,9 @@ if (!process.argv.includes('--wasm-only')) {
   run(blood, ['build', 'christmas.main', '-o', 'build/prepare-scene'], root);
   run(join(root, 'build/prepare-scene'), [], root);
 }
+buildMusic(root);
+const gl = translateScene(readFileSync(join(root, 'web/scene.wgsl'), 'utf8'));
+writeFileSync(join(root, 'web/scene-gl.json'), JSON.stringify(gl, null, 2) + '\n');
 run(blood, ['build', 'christmas', '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '-o', 'web/app.wasm'], root, env);
 const bytes = readFileSync(join(root, 'web/app.wasm'));
 if (!WebAssembly.validate(bytes)) throw Error('Blood produced invalid Wasm.');
@@ -108,14 +113,47 @@ if (imports.length) throw Error(`The card must run without imports: ${JSON.strin
 const manifest = { compiler: version, target: 'wasm32-unknown-unknown',
   clang: output(cc, ['--version']).split('\n')[0], linker: output(linker, ['--version']),
   wasm: { bytes: bytes.length, sha256: sha(bytes) },
+  webgl: { sha256: sha(readFileSync(join(root, 'web/scene-gl.json'))), translator: gl.translator },
   shader: { bytes: Buffer.byteLength(source), sha256: sha(source) },
-  inputs: ['package.blood', 'package.lock', 'model.blood', 'browser.blood', 'main.blood', 'generated/scene.blood', 'scene.wgsl']
+  inputs: ['package.blood', 'package.lock', 'model.blood', 'browser.blood', 'main.blood', 'generated/scene.blood', 'scene.wgsl', 'tools/shader-gl.mjs', 'tools/music.mjs', 'music/scores.json', 'package-lock.json']
     .map(path => ({ path, sha256: sha(readFileSync(join(root, path))) })),
   exports: WebAssembly.Module.exports(module).map(e => e.name) };
 writeFileSync(join(root, 'web/build.json'), JSON.stringify(manifest, null, 2) + '\n');
 console.log(`Built ${bytes.length} bytes of Blood Wasm, with no imports.`);
 ```
 <!-- END SOURCE: tools/build.mjs -->
+
+## Translate the shader for WebGL 2
+
+`tools/shader-gl.mjs` uses `naga-wasm` 31.1.0 with Naga 31.0.1. The versions are pinned through npm. The translator converts Blood's assembled WGSL into GLSL ES 3.00, the shader language accepted by WebGL 2. Visitors load the generated shader code; they do not run the translator.
+
+WebGPU measures fragment positions from the top of the image, while OpenGL measures them from the bottom. `translateScene` converts the vertical pixel coordinate passed to `shade`. The generated `shader_fs` and `shader_fs_pm` fragment functions each contain one matching call. The helper requires exactly two matches. Any other count stops the build.
+
+The result is `web/scene-gl.json`, with a vertex program, fragment program, and descriptions of their input blocks. The browser uses those descriptions to connect the same two 32-byte Blood buffers. The original scene calculations stay in the shader.
+
+[Download shader-gl.mjs](source/tools/shader-gl.mjs.txt).
+
+<!-- SOURCE: tools/shader-gl.mjs -->
+```javascript
+import { translate, nagaVersion } from 'naga-wasm';
+
+// WebGPU fragment positions start at the top; OpenGL positions start at the bottom.
+export function translateScene(source) {
+  const call = 'shade(pos.xy / frame.resolution, pos.xy)';
+  if (source.split(call).length !== 3) throw Error('The Blood shader entry points changed. Check the WebGL coordinate conversion.');
+  const point = 'vec2f(pos.x, frame.resolution.y - pos.y)';
+  const compatible = source.replaceAll(call, 'shade(' + point + ' / frame.resolution, ' + point + ')');
+  const stages = {};
+  for (const stage of ['vertex', 'fragment']) {
+    stages[stage] = translate({ from: 'wgsl', to: 'glsl', source: compatible,
+      writeOptions: { version: '300 es', stage, entryPoint: stage === 'vertex' ? 'shader_vs' : 'shader_fs' } });
+  }
+  return { translator: 'naga-wasm 31.1.0 (Naga ' + nagaVersion + ')', ...stages };
+}
+```
+<!-- END SOURCE: tools/shader-gl.mjs -->
+
+`buildMusic` writes the MIDI files from the identified old scores. The [music page](music.md#build-the-midi-files) explains that step and includes its source.
 
 ## Keep the guide's source blocks current
 
@@ -180,6 +218,7 @@ project:
     - fallback.md
     - page.md
     - sharing.md
+    - music.md
     - pictures.md
     - build.md
     - tests.md
@@ -215,6 +254,7 @@ website:
       - fallback.md
       - page.md
       - sharing.md
+      - music.md
       - pictures.md
       - build.md
       - tests.md
@@ -242,24 +282,26 @@ pre { max-height: 700px; overflow: auto; }code { font-variant-ligatures: none; }
 
 `tools/files.mjs` lists the app files to publish and the source files to offer as downloads. `tools/site.mjs` copies those app files and the rendered guide into `_site/`. It refuses symbolic links, cache directories, and a site larger than 20 MiB.
 
+Runtime URLs carry the release query `?v=1.1.0` for browser code, styles, Wasm, shaders, and MIDI. The query gives each release a different asset URL. It helps avoid a cached Wasm module beside newer code with a different set of `Card` fields. Update the release value together in entry pages, module imports, and asset requests.
+
 The site limit helps catch compiler caches copied into the website by mistake. It is not a limit on the size of a personal card. The URL reader has its own smaller [fragment and byte limits](sharing.md).
 
 <!-- SOURCE: tools/files.mjs -->
 ```javascript
 export const webFiles = [
   'index.html', 'app.js', 'blood.js', 'card-codec.js', 'renderer.js', 'simple-scene.js', 'picture.js',
-  'style.css', 'icons.css', 'favicon.svg', 'app.wasm', 'scene.wgsl', 'scene.metal', 'shader.json', 'build.json',
+  'webgl-renderer.js', 'scene-gl.json', 'music.js', 'music/jingle-bells.mid', 'music/silent-night.mid', 'style.css', 'icons.css', 'favicon.svg', 'app.wasm', 'scene.wgsl', 'scene.metal', 'shader.json', 'build.json',
   'preview.png', 'COPYING.txt', 'lab/index.html', 'lab/lab.js', 'lab/lab.css',
 ];
 export const sourceFiles = [
   'package.blood', 'package.lock', 'blood-version', 'model.blood', 'browser.blood', 'main.blood', 'model_tests.blood',
   'scene.wgsl', 'generated/scene.blood', 'package.json',
   'web/index.html', 'web/app.js', 'web/blood.js', 'web/card-codec.js', 'web/renderer.js',
-  'web/simple-scene.js', 'web/picture.js', 'web/style.css', 'web/icons.css', 'web/favicon.svg',
+  'web/music.js', 'music/scores.json', 'tools/music.mjs', 'web/webgl-renderer.js', 'web/simple-scene.js', 'web/picture.js', 'web/style.css', 'web/icons.css', 'web/favicon.svg',
   'web/lab/index.html', 'web/lab/lab.js', 'web/lab/lab.css',
-  'tools/toolchain.mjs', 'tools/build.mjs', 'tools/verify.mjs', 'tools/files.mjs', 'tools/docs.mjs',
-  'tools/site.mjs', 'tools/server.mjs', 'tools/serve.mjs', 'tools/test-browser.mjs', 'tools/check-links.mjs',
-  'tests/wasm.test.mjs', 'tests/card-codec.test.mjs', 'tests/picture.test.mjs', 'docs/_smalldocs.yml', 'docs/assets/guide.css',
+  'tools/shader-gl.mjs', 'tools/toolchain.mjs', 'tools/build.mjs', 'tools/verify.mjs', 'tools/files.mjs', 'tools/docs.mjs',
+  'tools/site.mjs', 'tools/server.mjs', 'tools/serve.mjs', 'tools/test-browser.mjs', 'tools/test-compatibility.mjs', 'tools/check-links.mjs',
+  'tests/music.test.mjs', 'tests/wasm.test.mjs', 'tests/card-codec.test.mjs', 'tests/picture.test.mjs', 'docs/_smalldocs.yml', 'docs/assets/guide.css',
   '.github/workflows/pages.yml',
 ];
 ```
@@ -328,7 +370,7 @@ export async function startServer(dir, { port = 0, prefix = '/christmas2026/' } 
       if (path !== root && !path.startsWith(root + sep)) throw Error('Invalid path');
       if (statSync(path).isDirectory()) path = join(path, 'index.html');
       const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript',
-        '.wasm': 'application/wasm', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png',
+        '.wasm': 'application/wasm', '.mid': 'audio/midi', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png',
         '.json': 'application/json', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain', '.md': 'text/plain', '.blood': 'text/plain', '.wgsl': 'text/plain', '.metal': 'text/plain' }[extname(path)];
       response.writeHead(200, { 'Content-Type': mime || 'application/octet-stream', 'Cache-Control': 'no-store' });
       response.end(request.method === 'HEAD' ? undefined : readFileSync(path));
@@ -470,6 +512,7 @@ jobs:
           name: christmas-verification
           path: |
             build/browser-results.json
+            build/compatibility-results.json
             web/verification.json
             build/*.png
           retention-days: 7

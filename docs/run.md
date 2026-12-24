@@ -70,7 +70,7 @@ npm run docs
 npm run site
 ```
 
-`npm run build` compiles the native shader preparation program and executes it. Then it compiles the Blood app to `web/app.wasm`. The documentation build uses Smalldocs 0.5.13 through `uvx`, so a separate Smalldocs installation is unnecessary.
+`npm run build` compiles the native shader preparation program and executes it. It also translates the shader for WebGL 2, builds the two MIDI files, and compiles the Blood app to `web/app.wasm`. `npm ci` installs the pinned shader translator. The documentation build uses Smalldocs 0.5.13 through `uvx`, so a separate Smalldocs installation is unnecessary.
 
 `npm run site` combines the app and guide in `_site/`. It refuses compiler caches, links to other filesystem paths, and unexpected build folders.
 
@@ -81,6 +81,8 @@ node tools/serve.mjs
 ```
 
 Open `http://127.0.0.1:4173/christmas2026/`. The guide is at `http://127.0.0.1:4173/christmas2026/learn/`.
+
+Open `http://127.0.0.1:4173/christmas2026/?view=webgl` to try the WebGL 2 path without WebGPU. `?view=simple` explicitly selects the illustration. In a shared card URL, put either option before `#` to keep the card values in the fragment.
 
 If port 4173 is busy, choose another port:
 

@@ -211,7 +211,7 @@ try {
     const switchButton = page.locator('#simple-view');
     const switchCard = await page.evaluate(() => christmasApp.snapshot().card);
     let manuallySwitched = false;
-    if ((await page.evaluate(() => christmasApp.snapshot().renderer)) === 'webgpu') {
+    if ((await page.evaluate(() => christmasApp.snapshot().renderer)) !== 'simple') {
       try {
         await switchButton.click({ timeout: 3000 });
         manuallySwitched = true;
@@ -230,7 +230,7 @@ try {
     assert.ok(await switchButton.isDisabled());
     report.manualCanvasSwitch = manuallySwitched;
     check(true, manuallySwitched
-      ? 'A running WebGPU scene can switch to Canvas and release its resources'
+      ? 'A running 3D scene can switch to Canvas and release its resources'
       : 'Automatic Canvas fallback leaves the card usable and disables a second switch');
     await page.locator('[data-gift="0"]').click();
     assert.equal(await page.locator('#gift-message').innerText(), switchCard.memory);
@@ -260,8 +260,8 @@ try {
       });
       await savePicture(lossPage, 'recovered');
       assert.deepEqual(await lossPage.evaluate(() => christmasApp.snapshot().card), card);
-      check((await lossPage.evaluate(() => christmasApp.snapshot().renderer)) === 'simple',
-        'A GPU lost during picture export retries with Canvas and preserves every message');
+      check((await lossPage.evaluate(() => christmasApp.snapshot().renderer)) === 'webgl',
+        'A GPU lost during picture export retries with the same 3D scene in WebGL and preserves every message');
       report.pictureLossRecovery = true;
     }
     await lossPage.close();
@@ -364,7 +364,7 @@ try {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: tx + i * 9, y: ty }] });
       if (i === 4 && (await mobile.evaluate(() => christmasApp.snapshot().renderer)) === 'webgpu') {
         await mobile.evaluate(() => window.phoneTestDevice.destroy());
-        await mobile.waitForFunction(() => christmasApp.snapshot().renderer === 'simple'
+        await mobile.waitForFunction(() => christmasApp.snapshot().renderer === 'webgl'
           && document.querySelector('#globe').dataset.ready === 'true');
         check((await mobile.locator('#globe').evaluate(canvas => getComputedStyle(canvas).touchAction)) === 'pan-y',
           'GPU loss during a phone drag releases capture and restores normal touch scrolling');

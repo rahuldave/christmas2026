@@ -5,6 +5,7 @@ test "default card is valid" {
     assert valid_card(c)
     assert c.lights
     assert c.palette == 0
+    assert c.music == 0
 }
 
 test "card text limits count Unicode characters" {
@@ -197,4 +198,17 @@ test "short output buffers are refused" {
     assert scene_frame(h, 1.0, 100, 100, 1.0, mut bytes, mut empty) == 3
     assert scene_snapshot(h, mut floats) == 0
     assert read_card(h, mut bytes) == 0
+}
+
+test "music choices are bounded and survive JSON" {
+    let card = default_card()
+    for choice in 0u32..3u32 {
+        card.music = choice
+        assert valid_card(card)
+        let text = std.json.encode(card)
+        let again = std.json.decode<Card>(text)?
+        assert again.music == choice
+    }
+    card.music = 3
+    assert !valid_card(card)
 }

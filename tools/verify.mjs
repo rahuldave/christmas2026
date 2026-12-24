@@ -15,6 +15,7 @@ run('node', ['tools/build.mjs'], root);
 run('npm', ['test'], root);
 run('npm', ['run', 'docs'], root);
 run('node', ['tools/site.mjs'], root);
+run('node', ['tools/test-compatibility.mjs'], root);
 run('node', ['tools/test-browser.mjs'], root);
 const browsers = JSON.parse(readFileSync(root + '/build/browser-results.json'));
 const build = JSON.parse(readFileSync(root + '/web/build.json'));
@@ -22,6 +23,7 @@ writeFileSync(root + '/web/verification.json', JSON.stringify({
   checkedAt: new Date().toISOString(), platform: `${platform()} ${release()} ${arch()}`,
   compiler: build.compiler, wasm: build.wasm, blood: ['fresh native tests', 'check', 'lint', 'native preparation program', 'Wasm build'],
   javascript: 'node --test tests/*.test.mjs', browsers,
+  compatibility: JSON.parse(readFileSync(root + '/build/compatibility-results.json')),
 }, null, 2) + '\n');
 run('node', ['tools/site.mjs'], root);
 run('node', ['tools/check-links.mjs'], root);

@@ -3,6 +3,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { toolchain, run, output } from './toolchain.mjs';
+import { translateScene } from './shader-gl.mjs';
+import { buildMusic } from './music.mjs';
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { blood, version, cc, linker, env } = toolchain();
@@ -25,6 +27,9 @@ if (!process.argv.includes('--wasm-only')) {
   run(blood, ['build', 'christmas.main', '-o', 'build/prepare-scene'], root);
   run(join(root, 'build/prepare-scene'), [], root);
 }
+buildMusic(root);
+const gl = translateScene(readFileSync(join(root, 'web/scene.wgsl'), 'utf8'));
+writeFileSync(join(root, 'web/scene-gl.json'), JSON.stringify(gl, null, 2) + '\n');
 run(blood, ['build', 'christmas', '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '-o', 'web/app.wasm'], root, env);
 const bytes = readFileSync(join(root, 'web/app.wasm'));
 if (!WebAssembly.validate(bytes)) throw Error('Blood produced invalid Wasm.');
@@ -34,8 +39,9 @@ if (imports.length) throw Error(`The card must run without imports: ${JSON.strin
 const manifest = { compiler: version, target: 'wasm32-unknown-unknown',
   clang: output(cc, ['--version']).split('\n')[0], linker: output(linker, ['--version']),
   wasm: { bytes: bytes.length, sha256: sha(bytes) },
+  webgl: { sha256: sha(readFileSync(join(root, 'web/scene-gl.json'))), translator: gl.translator },
   shader: { bytes: Buffer.byteLength(source), sha256: sha(source) },
-  inputs: ['package.blood', 'package.lock', 'model.blood', 'browser.blood', 'main.blood', 'generated/scene.blood', 'scene.wgsl']
+  inputs: ['package.blood', 'package.lock', 'model.blood', 'browser.blood', 'main.blood', 'generated/scene.blood', 'scene.wgsl', 'tools/shader-gl.mjs', 'tools/music.mjs', 'music/scores.json', 'package-lock.json']
     .map(path => ({ path, sha256: sha(readFileSync(join(root, path))) })),
   exports: WebAssembly.Module.exports(module).map(e => e.name) };
 writeFileSync(join(root, 'web/build.json'), JSON.stringify(manifest, null, 2) + '\n');

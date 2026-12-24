@@ -11,8 +11,8 @@
   <meta property="og:image" content="https://rahuldave.com/christmas2026/preview.png">
   <title>A little Christmas · 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="style.css">
-  <script type="module" src="app.js"></script>
+  <link rel="stylesheet" href="style.css?v=1.1.0">
+  <script type="module" src="app.js?v=1.1.0"></script>
 </head>
 <body>
   <a class="skip-link" href="#card-letter">Skip to the Christmas card</a>
@@ -47,6 +47,10 @@
           <span class="tool-divider" aria-hidden="true"></span>
           <button type="button" id="motion" class="tool-button" aria-pressed="false"><span aria-hidden="true">Ⅱ</span><span data-motion-label>Pause snow</span></button>
           <button type="button" id="reset-view" class="tool-button tool-icon" aria-label="Reset the view" title="Reset the view">↺</button>
+        </div>
+        <div class="music-controls" id="music-controls" hidden>
+          <button type="button" class="tool-button" id="play-music" aria-pressed="false">Play music</button>
+          <a id="midi-download" download>Download MIDI</a>
         </div>
       </div>
 
@@ -94,6 +98,14 @@
           </fieldset>
         </div>
         <aside class="editor-settings">
+          <label>Christmas music<select name="music" id="music-choice">
+            <option value="0">No music</option>
+            <option value="1">Jingle Bells · short music box</option>
+            <option value="2">Silent Night · short music box</option>
+          </select></label>
+          <button type="button" class="button button-paper" id="preview-music" disabled>Preview music</button>
+          <p class="music-hint">The recipient taps Play to hear your tune. Music never starts by itself.</p>
+
           <fieldset class="theme-fields"><legend>Set the mood</legend>
             <label class="theme-option"><input type="radio" name="palette" value="0"><span class="theme-swatch evergreen-swatch"></span><span>Evergreen<small>Green, gold, and candlelight</small></span></label>
             <label class="theme-option"><input type="radio" name="palette" value="1"><span class="theme-swatch cranberry-swatch"></span><span>Cranberry<small>Red ribbons and warm wishes</small></span></label>

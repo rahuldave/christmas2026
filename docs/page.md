@@ -20,19 +20,19 @@ We chose HTML for browser-native forms and dialogs beside a custom shader canvas
 
 When the browser reports reduced motion, Blood starts the scene paused. Choosing **Shake the snow** is an explicit request to resume motion. The pause button remains available.
 
-The page stops drawing when the tab becomes hidden. It requests a frame when the tab becomes visible again. On a final page exit, it releases the renderer, Wasm state, event handlers, and pending animation callback.
+The page stops drawing and music when the tab becomes hidden. It requests a frame when the tab becomes visible again. Music stays stopped until the visitor chooses **Play** again. On a final page exit, it releases the renderer, Wasm state, event handlers, pending animation callback, and audio context.
 
 ## Route input and open the presents
 
 `bindCanvas` handles pointer and keyboard events. A drag changes the Blood camera. The pointer must move more than six pixels to count as a drag instead of a click. A click asks Blood which present it hit.
 
-Pointer capture lets the canvas receive movement events even after the pointer moves outside the canvas. Stopping the canvas input handlers releases that capture and removes the `dragging` class. `switchToSimple` stops those handlers before destroying the old renderer. The replacement canvas permits vertical page scrolling by touch.
+Pointer capture lets the canvas receive movement events even after the pointer moves outside the canvas. Stopping the canvas input handlers releases that capture and removes the `dragging` class. `switchRenderer` stops those handlers before destroying the old renderer. The replacement canvas permits vertical page scrolling by touch.
 
 Arrow keys turn the globe, plus and minus change zoom, and R resets the view when the canvas has focus. The buttons beside the greeting also open the presents. `openGift` reads the selected message and opens a standard HTML dialog.
 
 `action` applies a Blood action and refreshes the controls. `updateControls` changes the pause label and marks presents that have been opened.
 
-`switchToSimple` releases WebGPU and connects the Canvas 2D renderer. It returns a promise, a JavaScript value callers can wait on while work finishes. Requests made during the switch share that promise and wait for the same replacement renderer.
+`switchRenderer` advances from WebGPU to WebGL 2, or from WebGL 2 to the Canvas illustration. Choosing **Simpler scene** goes straight to Canvas. It returns a promise, a JavaScript value callers can wait on while work finishes. Requests made during the switch share that promise and wait for the same replacement renderer.
 
 ## Share and save
 
@@ -40,19 +40,27 @@ Arrow keys turn the globe, plus and minus change zoom, and R resets the view whe
 
 The Send button appears when the browser has a share dialog. The picture button calls `makePicture`, downloads its PNG file, and releases the temporary download address.
 
-If an export from WebGPU fails, the handler waits for the Canvas renderer and calls `makePicture` once more. A second failure appears as an error message. The handler enables the picture button again after either outcome.
+The picture handler makes at most three capture attempts. After a failure, it waits for the next available renderer before calling `makePicture` again. The order is WebGPU, WebGL 2, then Canvas. An error from Canvas or the final attempt appears as a message. The handler enables the picture button again after either outcome.
 
 The [sharing page](sharing.md) explains the link format. The [picture page](pictures.md) explains the image layout.
 
+## Choose and play music
+
+`updateMusic` sets the Play or Stop label, MIDI download link, and preview button from the selected tune and player state. `playMusic` starts the requested tune or stops it if it is already playing. It reports a loading or playback error through the page's status message.
+
+Changing the music selection, saving the card, or closing the editor stops playback. Opening a new shared card stops the previous tune too. The [music page](music.md) explains the MIDI reader, note scheduling, and cleanup.
+
 ## Inspect the running scene
 
-The page exposes a read-only `christmasApp` object for the guide and tests. `snapshot()` returns the current values, card, renderer name, graphics errors, and Wasm memory size. `giftPoint(i)` returns the canvas position of a present.
+The page exposes a read-only `christmasApp` object for the guide and tests. `snapshot()` returns the current values, card, renderer name, graphics errors, setup diagnostics, music state, and Wasm memory size. `giftPoint(i)` returns the canvas position of a present.
 
 For example, open the browser console on the app page and run:
 
 ```js
 christmasApp.snapshot()
 ```
+
+The `renderer` field is `webgpu`, `webgl`, or `simple`. The `diagnostics` field holds messages from attempts to start the renderer. These fields help explain different results in two browsers; a picture alone does not identify why a graphics path failed.
 
 The object reads local state without sending it to a remote service. Use the page controls to change the card.
 
@@ -62,10 +70,11 @@ The object reads local state without sending it to a remote service. Use the pag
 
 <!-- SOURCE: web/app.js -->
 ```javascript
-import { openBlood } from './blood.js';
-import { createRenderer } from './renderer.js';
-import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js';
-import { makePicture } from './picture.js';
+import { openBlood } from './blood.js?v=1.1.0';
+import { createRenderer } from './renderer.js?v=1.1.0';
+import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.1.0';
+import { makePicture } from './picture.js?v=1.1.0';
+import { TUNES, createMusicPlayer } from './music.js?v=1.1.0';
 
 const $ = id => document.getElementById(id);
 const form = $('editor-form');
@@ -76,6 +85,7 @@ const dialogOpeners = new Map();
 let core, renderer, raf = 0, lastPaint = 0, stopped = false, switching = null;
 let canvasEvents;
 let currentShare = '';
+const music = createMusicPlayer(updateMusic);
 
 function listen(node, type, fn, options = {}) {
   node.addEventListener(type, fn, { ...options, signal: events.signal });
@@ -108,6 +118,8 @@ function fillForm() {
   form.elements.palette.value = String(card.palette);
   form.elements.snow.value = String(Math.round(card.snow * 100));
   form.elements.lights.checked = card.lights;
+  form.elements.music.value = String(card.music);
+  updateMusic();
   $('editor-error').textContent = '';
   updateCounts();
 }
@@ -117,7 +129,27 @@ function formCard() {
   card.palette = Number(form.elements.palette.value);
   card.snow = Number(form.elements.snow.value) / 100;
   card.lights = form.elements.lights.checked;
+  card.music = Number(form.elements.music.value);
   return validateCard(card);
+}
+function updateMusic() {
+  if (!core || stopped) return;
+  const tune = TUNES[core.card.music];
+  const state = music.snapshot();
+  $('music-controls').hidden = !tune.file;
+  $('play-music').textContent = state.playing === tune.id && tune.file ? 'Stop music' : 'Play ' + tune.title;
+  $('play-music').setAttribute('aria-pressed', String(state.playing === tune.id && !!tune.file));
+  $('play-music').disabled = state.loading;
+  if (tune.file) $('midi-download').href = tune.file;
+  const preview = Number(form.elements.music.value);
+  $('preview-music').disabled = !preview || state.loading;
+  $('preview-music').textContent = state.playing === preview && preview ? 'Stop music' : 'Preview music';
+}
+async function playMusic(choice) {
+  try {
+    if (music.snapshot().playing === choice) music.stop();
+    else await music.play(choice);
+  } catch (error) { report(error.message, true); }
 }
 function updateControls() {
   const state = core.snapshot();
@@ -144,7 +176,7 @@ function paint(now) {
     renderer.canvas.dataset.renderer = renderer.kind;
     if (!core.snapshot().paused) requestPaint();
   } catch (error) {
-    if (renderer.kind === 'webgpu') switchToSimple();
+    if (renderer.kind !== 'simple') switchRenderer(renderer.kind === 'webgl');
     else report('The scene stopped drawing. Reload the page to try again.', true);
   }
 }
@@ -215,17 +247,17 @@ function bindCanvas() {
     else if (event.key.toLowerCase() === 'r') { event.preventDefault(); action(3); }
   });
 }
-function switchToSimple() {
+function switchRenderer(simple = false) {
   if (switching) return switching;
-  if (stopped || renderer?.kind === 'simple') return Promise.resolve();
+  if (!renderer || stopped || renderer?.kind === 'simple' || (!simple && renderer?.kind === 'webgl')) return Promise.resolve();
   switching = (async () => {
     const canvas = renderer.canvas;
     canvasEvents?.abort();
     renderer.destroy();
-    renderer = await createRenderer(canvas, core, { simple: true });
+    renderer = await createRenderer(canvas, core, { simple, webgl: true, onLost: () => switchRenderer(true) });
     bindCanvas();
-    $('simple-view').textContent = 'Simpler scene on';
-    $('simple-view').disabled = true;
+    if (renderer.kind === 'simple' && !simple) report('This browser is showing the illustrated scene. Your messages are unchanged.');
+    if (renderer.kind === 'simple') { $('simple-view').textContent = 'Simpler scene on'; $('simple-view').disabled = true; }
     requestPaint();
   })().finally(() => { switching = null; });
   return switching;
@@ -243,21 +275,27 @@ async function start() {
   if (incoming) core.setCard(incoming);
   fillLetter(core.card);
   renderer = await createRenderer($('globe'), core, {
-    simple: new URLSearchParams(location.search).get('view') === 'simple', onLost: () => switchToSimple(),
+    simple: new URLSearchParams(location.search).get('view') === 'simple',
+    webgl: new URLSearchParams(location.search).get('view') === 'webgl',
+    onLost: () => switchRenderer(renderer?.kind === 'webgl'),
   });
   if (renderer.kind === 'simple') { $('simple-view').textContent = 'Simpler scene on'; $('simple-view').disabled = true; }
-  bindCanvas(); updateControls();
+  bindCanvas(); updateControls(); updateMusic();
+  if (renderer.kind === 'simple' && new URLSearchParams(location.search).get('view') !== 'simple') report('This browser is showing the illustrated scene. Your messages are unchanged.');
   $('scene-loading').hidden = true;
   document.body.dataset.ready = 'true';
   requestPaint();
 
   listen($('edit-card'), 'click', () => { fillForm(); showDialog('editor-dialog', $('edit-card')); });
   listen(form, 'input', updateCounts);
+  listen(form.elements.music, 'change', () => { music.stop(); updateMusic(); });
+  listen($('preview-music'), 'click', () => playMusic(Number(form.elements.music.value)));
+  listen($('play-music'), 'click', () => playMusic(core.card.music));
   listen(form, 'submit', async event => {
     event.preventDefault();
     try {
       const card = formCard();
-      core.setCard(card); fillLetter(card);
+      music.stop(); core.setCard(card); fillLetter(card); updateMusic();
       await updateURL(core.card);
       $('editor-dialog').close(); requestPaint();
       report('Your card is ready. Share it with someone lovely.');
@@ -265,6 +303,7 @@ async function start() {
   });
   for (const button of document.querySelectorAll('[data-close]')) listen(button, 'click', () => $(button.dataset.close).close());
   for (const dialog of document.querySelectorAll('dialog')) listen(dialog, 'close', () => {
+    if (dialog.id === 'editor-dialog') { music.stop(); updateMusic(); }
     const opener = dialogOpeners.get(dialog.id);
     if (opener?.isConnected) opener.focus({ preventScroll: true });
     dialogOpeners.delete(dialog.id);
@@ -273,7 +312,7 @@ async function start() {
   listen($('shake'), 'click', () => { action(1); report('A little more snow, a little more wonder.'); });
   listen($('motion'), 'click', () => action(2));
   listen($('reset-view'), 'click', () => action(3));
-  listen($('simple-view'), 'click', switchToSimple);
+  listen($('simple-view'), 'click', () => switchRenderer(true));
   listen($('share-card'), 'click', async () => {
     try {
       currentShare = await updateURL(core.card);
@@ -302,13 +341,14 @@ async function start() {
     const button = $('save-picture');
     button.disabled = true;
     try {
-      const drawing = renderer;
       let blob;
-      try { blob = await makePicture(drawing, core.card); }
-      catch (error) {
-        if (drawing.kind !== 'webgpu') throw error;
-        await switchToSimple();
-        blob = await makePicture(renderer, core.card);
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const drawing = renderer;
+        try { blob = await makePicture(drawing, core.card); break; }
+        catch (error) {
+          if (drawing.kind === 'simple' || attempt === 2) throw error;
+          await switchRenderer(drawing.kind === 'webgl');
+        }
       }
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a'); link.href = url; link.download = 'christmas-2026.png'; link.click();
@@ -319,25 +359,25 @@ async function start() {
   });
   listen(window, 'resize', requestPaint);
   listen(document, 'visibilitychange', () => {
-    if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
+    if (document.hidden) { music.stop(); cancelAnimationFrame(raf); raf = 0; }
     else requestPaint();
   });
   listen(window, 'hashchange', async () => {
     try {
       const card = await decodeCard(location.hash);
-      if (card) { core.setCard(card); fillLetter(core.card); requestPaint(); report('Your Christmas card is open.'); }
+      if (card) { music.stop(); core.setCard(card); fillLetter(core.card); updateMusic(); requestPaint(); report('Your Christmas card is open.'); }
     } catch (error) { report(error.message, true); }
   });
   listen(window, 'pagehide', event => {
-    cancelAnimationFrame(raf); raf = 0;
+    music.stop(); cancelAnimationFrame(raf); raf = 0;
     if (!event.persisted) {
-      stopped = true; events.abort(); canvasEvents?.abort(); renderer.destroy(); core.close();
+      stopped = true; events.abort(); canvasEvents?.abort(); renderer.destroy(); core.close(); music.close();
     }
   });
   listen(window, 'pageshow', event => { if (event.persisted) requestPaint(); });
   // A read-only inspection surface for the guide and browser regression tests.
   window.christmasApp = Object.freeze({
-    snapshot: () => ({ ...core.snapshot(), card: core.card, renderer: renderer.kind, errors: [...renderer.validationErrors], memoryBytes: core.memoryBytes }),
+    snapshot: () => ({ ...core.snapshot(), card: core.card, renderer: renderer.kind, errors: [...renderer.validationErrors], diagnostics: [...renderer.diagnostics], music: music.snapshot(), memoryBytes: core.memoryBytes }),
     giftPoint: i => { const box = renderer.canvas.getBoundingClientRect(); return core.giftPoint(i, box.width, box.height); },
   });
 }
@@ -372,8 +412,8 @@ The HTML contains the greeting, controls, editor, gift dialog, and share dialog.
   <meta property="og:image" content="https://rahuldave.com/christmas2026/preview.png">
   <title>A little Christmas · 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="style.css">
-  <script type="module" src="app.js"></script>
+  <link rel="stylesheet" href="style.css?v=1.1.0">
+  <script type="module" src="app.js?v=1.1.0"></script>
 </head>
 <body>
   <a class="skip-link" href="#card-letter">Skip to the Christmas card</a>
@@ -408,6 +448,10 @@ The HTML contains the greeting, controls, editor, gift dialog, and share dialog.
           <span class="tool-divider" aria-hidden="true"></span>
           <button type="button" id="motion" class="tool-button" aria-pressed="false"><span aria-hidden="true">Ⅱ</span><span data-motion-label>Pause snow</span></button>
           <button type="button" id="reset-view" class="tool-button tool-icon" aria-label="Reset the view" title="Reset the view">↺</button>
+        </div>
+        <div class="music-controls" id="music-controls" hidden>
+          <button type="button" class="tool-button" id="play-music" aria-pressed="false">Play music</button>
+          <a id="midi-download" download>Download MIDI</a>
         </div>
       </div>
 
@@ -455,6 +499,14 @@ The HTML contains the greeting, controls, editor, gift dialog, and share dialog.
           </fieldset>
         </div>
         <aside class="editor-settings">
+          <label>Christmas music<select name="music" id="music-choice">
+            <option value="0">No music</option>
+            <option value="1">Jingle Bells · short music box</option>
+            <option value="2">Silent Night · short music box</option>
+          </select></label>
+          <button type="button" class="button button-paper" id="preview-music" disabled>Preview music</button>
+          <p class="music-hint">The recipient taps Play to hear your tune. Music never starts by itself.</p>
+
           <fieldset class="theme-fields"><legend>Set the mood</legend>
             <label class="theme-option"><input type="radio" name="palette" value="0"><span class="theme-swatch evergreen-swatch"></span><span>Evergreen<small>Green, gold, and candlelight</small></span></label>
             <label class="theme-option"><input type="radio" name="palette" value="1"><span class="theme-swatch cranberry-swatch"></span><span>Cranberry<small>Red ribbons and warm wishes</small></span></label>
@@ -658,6 +710,12 @@ input[type='range'] { width: 100%; margin: 18px 0 8px; accent-color: #58705b; cu
   dialog { padding: 27px 22px; max-height: calc(100dvh - 26px); max-width: calc(100vw - 20px); }dialog h2 { font-size: 31px; }.editor-grid { display: block; }.editor-settings { margin-top: 20px; padding: 20px; }.theme-option small { font-size: 10px; }.sharing-note { font-size: 11px; }.dialog-heading { gap: 8px; }.dialog-actions { position: sticky; bottom: -28px; background: #f4efdf; padding-bottom: 5px; }.gift-dialog { padding: 39px 30px; }.share-dialog { padding-top: 37px; }.share-dialog h2 { max-width: 300px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+.music-controls { display: flex; align-items: center; justify-content: center; gap: 22px; padding-top: 20px; font-size: 12px; color: #cbd3d6; }
+.music-controls[hidden] { display: none; }
+.music-controls a { color: inherit; text-underline-offset: 4px; }
+.editor-settings select { width: 100%; margin: 10px 0 14px; padding: 10px; background: #faf7ee; border: 1px solid #b9b3a3; color: #273b36; font: inherit; }
+.music-hint { font-size: 12px; line-height: 1.5; color: #5a675e; }
 ```
 <!-- END SOURCE: web/style.css -->
 

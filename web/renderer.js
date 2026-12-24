@@ -1,4 +1,5 @@
-import { drawSimpleScene } from './simple-scene.js';
+import { drawSimpleScene } from './simple-scene.js?v=1.1.0';
+import { createWebGLRenderer } from './webgl-renderer.js?v=1.1.0';
 
 function dimensions(canvas) {
   const { width, height } = canvas.getBoundingClientRect();
@@ -9,14 +10,15 @@ function dimensions(canvas) {
   return { width: w, height: h, dpr: scale };
 }
 
-export async function createRenderer(canvas, core, { simple = false, onLost = () => {} } = {}) {
+export async function createRenderer(canvas, core, { simple = false, webgl = false, onLost = () => {} } = {}) {
   let device;
-  if (!simple && navigator.gpu) {
+  const diagnostics = [];
+  if (!simple && !webgl && navigator.gpu) {
     try {
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'low-power' });
       if (!adapter) throw Error('No graphics adapter');
       device = await adapter.requestDevice();
-      const response = await fetch(new URL('scene.wgsl', import.meta.url));
+      const response = await fetch(new URL('scene.wgsl?v=1.1.0', import.meta.url));
       if (!response.ok) throw Error('Shader missing');
       const code = await response.text();
       const shader = device.createShaderModule({ code });
@@ -35,13 +37,13 @@ export async function createRenderer(canvas, core, { simple = false, onLost = ()
       ] });
       const context = canvas.getContext('webgpu');
       if (!context) throw Error('No graphics context');
-      context.configure({ device, format, alphaMode: 'opaque' });
+      context.configure({ device, format, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
       let destroyed = false;
       const validationErrors = [];
       device.addEventListener('uncapturederror', event => { validationErrors.push(event.error.message); onLost(event.error); });
       device.lost.then(info => { if (!destroyed) onLost(Error(info.message)); });
       return {
-        kind: 'webgpu', canvas, validationErrors,
+        kind: 'webgpu', canvas, validationErrors, diagnostics,
         draw(now) {
           if (destroyed) return;
           const size = dimensions(canvas);
@@ -59,8 +61,29 @@ export async function createRenderer(canvas, core, { simple = false, onLost = ()
         },
         async capture(now) {
           this.draw(now);
-          await device.queue.onSubmittedWorkDone();
-          return createImageBitmap(canvas);
+          // Copy before the browser presents and clears its canvas texture.
+          const width = canvas.width, height = canvas.height;
+          const stride = Math.ceil(width * 4 / 256) * 256;
+          const buffer = device.createBuffer({ size: stride * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+          try {
+            const encoder = device.createCommandEncoder();
+            encoder.copyTextureToBuffer({ texture: context.getCurrentTexture() },
+              { buffer, bytesPerRow: stride, rowsPerImage: height }, [width, height]);
+            device.queue.submit([encoder.finish()]);
+            await device.queue.onSubmittedWorkDone();
+            await buffer.mapAsync(GPUMapMode.READ);
+            const mapped = new Uint8Array(buffer.getMappedRange());
+            const rgba = new Uint8ClampedArray(width * height * 4);
+            for (let y = 0; y < height; y++) {
+              const row = mapped.subarray(y * stride, y * stride + width * 4);
+              rgba.set(row, y * width * 4);
+            }
+            if (format === 'bgra8unorm') {
+              for (let i = 0; i < rgba.length; i += 4) { const red = rgba[i]; rgba[i] = rgba[i + 2]; rgba[i + 2] = red; }
+            }
+            buffer.unmap();
+            return createImageBitmap(new ImageData(rgba, width, height));
+          } finally { buffer.destroy(); }
         },
         destroy() {
           if (destroyed) return;
@@ -70,20 +93,33 @@ export async function createRenderer(canvas, core, { simple = false, onLost = ()
       };
     } catch (error) {
       device?.destroy();
-      console.info('Using the simpler scene:', error.message);
+      diagnostics.push('WebGPU: ' + error.message);
     }
   }
-  // A canvas cannot switch context types after WebGPU has claimed it.
-  const fresh = canvas.cloneNode(false);
-  fresh.classList.remove('dragging');
-  delete fresh.dataset.ready;
-  delete fresh.dataset.renderer;
-  canvas.replaceWith(fresh);
-  canvas = fresh;
+  if (!simple && !webgl && !navigator.gpu) diagnostics.push('WebGPU is unavailable in this browser.');
+  function freshCanvas() {
+    const fresh = canvas.cloneNode(false);
+    fresh.classList.remove('dragging');
+    delete fresh.dataset.ready;
+    delete fresh.dataset.renderer;
+    canvas.replaceWith(fresh);
+    canvas = fresh;
+  }
+  // A canvas cannot change its drawing API after a context has claimed it.
+  freshCanvas();
+  if (!simple) {
+    try {
+      const renderer = await createWebGLRenderer(canvas, core, { dimensions, onLost });
+      return { ...renderer, diagnostics };
+    } catch (error) {
+      diagnostics.push('WebGL 2: ' + error.message);
+      freshCanvas();
+    }
+  }
   const ctx = canvas.getContext('2d');
   if (!ctx) throw Error('Your browser could not open a drawing canvas.');
   return {
-    kind: 'simple', canvas, validationErrors: [],
+    kind: 'simple', canvas, validationErrors: [], diagnostics,
     draw(now) {
       const size = dimensions(canvas);
       core.frame(now, size.width, size.height, size.dpr);

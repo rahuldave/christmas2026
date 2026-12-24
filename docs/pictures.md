@@ -2,13 +2,15 @@
 title: Save the card as a picture
 ---
 
-`web/picture.js` makes a PNG picture of the current scene and greeting. PNG is an image format that browsers can download. The picture does not include the three messages inside the presents.
+`web/picture.js` makes a PNG picture of the current scene and greeting. PNG is an image format that browsers can download. The picture does not include the three messages inside the presents or the music.
 
 ## Capture the current scene
 
-`makePicture` calls the renderer's `capture` method. The WebGPU path draws a fresh frame and waits for the graphics card to finish. The Canvas path draws the current illustration. Both return an image that the exporter can place on another canvas.
+`makePicture` calls the renderer's `capture` method. Both 3D paths draw a fresh frame. WebGPU copies the current canvas pixels into a buffer before waiting, so presenting the canvas cannot erase the requested pixels. The [renderer page](renderer.md#capture-the-pixels-before-waiting) explains how it reads those bytes. The Canvas path draws the current illustration. Every path returns an image that the exporter can place on another canvas.
 
-If picture export fails while using WebGPU, the page switches to the simpler Canvas scene and retries once. Switching renderers keeps the card's text and scene choices in Blood. The downloaded picture shows the simpler illustration. If the retry fails too, the page reports the error and enables the picture button again.
+The page makes at most three capture attempts. A failed WebGPU export can retry with WebGL 2 and keep the 3D artwork. A failed WebGL 2 export can retry with the Canvas illustration. Renderer setup skips unavailable paths. Switching renderers keeps the card's text and scene choices in Blood.
+
+If Canvas capture fails, or the final attempt fails, the page reports the error. The picture button becomes available again after success or failure.
 
 The exporter closes the image in a `finally` block after use. The page also releases the temporary URL used for downloading the PNG.
 

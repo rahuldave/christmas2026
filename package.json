@@ -1,6 +1,6 @@
 {
   "name": "christmas2026",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,5 +11,8 @@
     "site": "node tools/site.mjs",
     "verify": "node tools/verify.mjs"
   },
-  "devDependencies": { "playwright": "1.66.1" }
+  "devDependencies": {
+    "naga-wasm": "31.1.0",
+    "playwright": "1.66.1"
+  }
 }

@@ -4,7 +4,7 @@ A little Christmas is a snow globe card that you can send with a link. Turn the 
 
 [Open the card](https://rahuldave.com/christmas2026/) or [read the code guide](https://rahuldave.com/christmas2026/learn/).
 
-The app is written in the Blood programming language, using version 0.0.19. It compiles to WebAssembly (Wasm) and uses Blood's first-party `shader`, `math`, and `color` packages. The browser draws the 3D scene through WebGPU. A Canvas 2D scene runs when WebGPU is unavailable. The editor uses standard HTML fields and dialogs.
+The app is written in the Blood programming language, using version 0.0.19. It compiles to WebAssembly (Wasm) and uses Blood's first-party `shader`, `math`, and `color` packages. WebGPU and WebGL 2 draw the same 3D scene. A Canvas 2D illustration runs if both 3D paths fail or you choose **Simpler scene**. The editor uses standard HTML fields and dialogs.
 
 ## Build and run
 
@@ -30,17 +30,19 @@ npx playwright install chromium firefox webkit
 npm run verify
 ```
 
-The verification command runs Blood tests, checks and lint. It builds and executes the Wasm exports and tests the card in browsers. When WebGPU is available, it compares an image from the graphics card with the same scene drawn by Blood on the main processor (CPU). Both images use the same shader and settings. The command also renders the guide and checks the published files. The [testing page](docs/tests.md) explains each check and its limits.
+The verification command runs Blood tests, checks and lint. It builds and executes the Wasm exports and tests the card in browsers. When the graphics paths are available, it compares WebGPU and WebGL 2 pictures with the same scene drawn by Blood on the main processor (CPU). The comparisons use the same shader and settings. The command also tests MIDI playback, renders the guide, and checks the published files. The [testing page](docs/tests.md) explains each check and its limits.
 
 ## Share a card
 
 1. Choose **Make it yours**.
-2. Enter your messages.
+2. Enter your messages and choose optional Christmas music.
 3. Choose **Preview my card**.
 4. Choose **Share this card**.
 5. Choose **Copy the link** in the share dialog.
 
 The app stores the text and scene choices after `#` in the URL. It has no database or account system.
+
+Music is off by default. You can preview a short **Jingle Bells** or **Silent Night** excerpt while editing. The recipient chooses **Play** to listen; music never starts by itself. The [music guide](docs/music.md) identifies the old printed scores and explains the MIDI files.
 
 Anyone with the link can read the messages. The text is encoded and may be compressed. It is not encrypted. A link already sent keeps its original contents when you edit your own card.
 

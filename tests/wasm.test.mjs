@@ -13,6 +13,7 @@ test('published Wasm has no imports and matches its build record', () => {
   const manifest = JSON.parse(readFileSync(new URL('../web/build.json', import.meta.url)));
   assert.equal(manifest.wasm.sha256, createHash('sha256').update(bytes).digest('hex'));
   assert.equal(manifest.wasm.bytes, bytes.length);
+  assert.equal(manifest.webgl.sha256, createHash('sha256').update(readFileSync(new URL('../web/scene-gl.json', import.meta.url))).digest('hex'));
   for (const input of manifest.inputs) {
     const source = readFileSync(new URL('../' + input.path, import.meta.url));
     assert.equal(input.sha256, createHash('sha256').update(source).digest('hex'), `Stale Wasm input: ${input.path}`);
@@ -22,7 +23,7 @@ test('Wasm owns the card and round trips Unicode messages', async () => {
   const core = await open();
   try {
     assert.equal(core.card.recipient, 'You');
-    const card = { ...core.card, recipient: 'Mira 🎄', memory: 'A walk in the snow.\n谢谢。', lights: false, palette: 2 };
+    const card = { ...core.card, recipient: 'Mira 🎄', memory: 'A walk in the snow.\n谢谢。', lights: false, palette: 2, music: 2 };
     core.setCard(card);
     assert.deepEqual(core.card, card);
     assert.equal(core.snapshot().lights, false);

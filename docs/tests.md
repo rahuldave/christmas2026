@@ -14,7 +14,7 @@ npm run verify
 
 `tools/verify.mjs` sets `BLOOD_NO_VERDICT_CACHE=1` for the native Blood tests. It then runs `blood check` and `blood lint`, builds the native shader preparation program, and compiles the Wasm module.
 
-The model tests cover text limits, Unicode, invalid numbers, camera movement, clock changes, pause, shake, gift flags, projection, picking, particle positions, and buffer lengths. They also exercise the exported handle functions and shader layout.
+The model tests cover text limits, Unicode, invalid numbers, camera movement, clock changes, pause, shake, gift flags, projection, picking, particle positions, buffer lengths, and music choices. They also exercise the exported handle functions and shader layout.
 
 <!-- SOURCE: model_tests.blood -->
 ```blood
@@ -25,6 +25,7 @@ test "default card is valid" {
     assert valid_card(c)
     assert c.lights
     assert c.palette == 0
+    assert c.music == 0
 }
 
 test "card text limits count Unicode characters" {
@@ -218,6 +219,19 @@ test "short output buffers are refused" {
     assert scene_snapshot(h, mut floats) == 0
     assert read_card(h, mut bytes) == 0
 }
+
+test "music choices are bounded and survive JSON" {
+    let card = default_card()
+    for choice in 0u32..3u32 {
+        card.music = choice
+        assert valid_card(card)
+        let text = std.json.encode(card)
+        let again = std.json.decode<Card>(text)?
+        assert again.music == choice
+    }
+    card.music = 3
+    assert !valid_card(card)
+}
 ```
 <!-- END SOURCE: model_tests.blood -->
 
@@ -244,6 +258,7 @@ test('published Wasm has no imports and matches its build record', () => {
   const manifest = JSON.parse(readFileSync(new URL('../web/build.json', import.meta.url)));
   assert.equal(manifest.wasm.sha256, createHash('sha256').update(bytes).digest('hex'));
   assert.equal(manifest.wasm.bytes, bytes.length);
+  assert.equal(manifest.webgl.sha256, createHash('sha256').update(readFileSync(new URL('../web/scene-gl.json', import.meta.url))).digest('hex'));
   for (const input of manifest.inputs) {
     const source = readFileSync(new URL('../' + input.path, import.meta.url));
     assert.equal(input.sha256, createHash('sha256').update(source).digest('hex'), `Stale Wasm input: ${input.path}`);
@@ -253,7 +268,7 @@ test('Wasm owns the card and round trips Unicode messages', async () => {
   const core = await open();
   try {
     assert.equal(core.card.recipient, 'You');
-    const card = { ...core.card, recipient: 'Mira 🎄', memory: 'A walk in the snow.\n谢谢。', lights: false, palette: 2 };
+    const card = { ...core.card, recipient: 'Mira 🎄', memory: 'A walk in the snow.\n谢谢。', lights: false, palette: 2, music: 2 };
     core.setCard(card);
     assert.deepEqual(core.card, card);
     assert.equal(core.snapshot().lights, false);
@@ -325,6 +340,8 @@ test('repeated Wasm frames do not grow memory without a bound', async () => {
 
 The tests keep HTML-shaped messages as text. They also confirm that editing a card creates a new link while the first link still contains the original message.
 
+The music checks keep old ten-value links valid and silent. New links with a tune retain its choice, and invalid music values are rejected.
+
 <!-- SOURCE: tests/card-codec.test.mjs -->
 ```javascript
 import test from 'node:test';
@@ -333,7 +350,7 @@ import { encodeCard, decodeCard, shareURL, validateCard, MAX_HASH_CHARS } from '
 
 const example = () => ({ recipient: 'Mira 🎄', sender: 'Rahul', greeting: 'Happy Christmas!\nHave a beautiful year.',
   memory: 'A walk in the snow.', thanks: 'Thank you for the warm company.', wish: 'More days together.',
-  palette: 2, snow: 0.7, lights: false, seed: 26 });
+  palette: 2, snow: 0.7, lights: false, seed: 26, music: 0 });
 
 for (const compress of [false, true]) {
   test(`share link round trip, compression ${compress}`, async () => {
@@ -360,7 +377,7 @@ test('a compressed card cannot expand beyond the byte limit', async () => {
   await assert.rejects(() => decodeCard(`#card=1z.${encoded}`), /too large/);
 });
 test('invalid settings and overlong text are refused', () => {
-  for (const change of [{ palette: 3 }, { snow: NaN }, { snow: -1 }, { lights: 1 }, { seed: 65536 },
+  for (const change of [{ palette: 3 }, { snow: NaN }, { snow: -1 }, { lights: 1 }, { seed: 65536 }, { music: 3 }, { music: -1 }, { music: '1' },
     { sender: '' }, { recipient: 'x'.repeat(65) }, { memory: 'x'.repeat(241) }, { greeting: '\u0000' }]) {
     assert.throws(() => validateCard({ ...example(), ...change }));
   }
@@ -385,6 +402,18 @@ test('sharing removes local view options and preserves a GitHub Pages project pa
   assert.equal(link.pathname, '/christmas2026/');
   assert.equal(link.search, '');
   assert.deepEqual(await decodeCard(link.hash), example());
+});
+
+test('music choices round trip and old ten-field card links remain silent', async () => {
+  for (const music of [1, 2]) {
+    const card = { ...example(), music };
+    for (const compress of [false, true]) assert.deepEqual(await decodeCard(await encodeCard(card, { compress })), card);
+  }
+  const legacy = ['Mira', 'Rahul', 'A greeting', 'Memory', 'Thanks', 'Wish', 0, 0.55, 1, 26];
+  const hash = '#card=1j.' + Buffer.from(JSON.stringify(legacy)).toString('base64url');
+  assert.equal((await decodeCard(hash)).music, 0);
+  const missing = example(); delete missing.music;
+  assert.equal(validateCard(missing).music, 0);
 });
 ```
 <!-- END SOURCE: tests/card-codec.test.mjs -->
@@ -412,15 +441,61 @@ test('picture wrapping keeps combined emoji and accents together', () => {
 ```
 <!-- END SOURCE: tests/picture.test.mjs -->
 
+## Check the MIDI files
+
+`tests/music.test.mjs` reads each generated MIDI file and compares its pitches with `music/scores.json`. It checks total duration, continuous note timing, and the link between each choice and its download. Damaged headers, oversized files, missing note endings, and unfinished tracks must fail.
+
+[Download music.test.mjs](source/tests/music.test.mjs.txt).
+
+<!-- SOURCE: tests/music.test.mjs -->
+```javascript
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { readMidi, TUNES } from '../web/music.js';
+
+const scores = JSON.parse(readFileSync(new URL('../music/scores.json', import.meta.url)));
+for (const score of scores) {
+  test(score.title + ' is a real, bounded MIDI transcription of its old score', () => {
+    const bytes = readFileSync(new URL('../web/music/' + score.file, import.meta.url));
+    assert.equal(bytes.subarray(0, 4).toString(), 'MThd');
+    const midi = readMidi(bytes);
+    assert.deepEqual(midi.notes.map(note => note.note), score.notes.map(note => note[0]));
+    const expected = score.notes.reduce((sum, note) => sum + note[1], 0) * 60 / score.bpm;
+    assert.ok(Math.abs(midi.duration - expected) < 0.0001);
+    assert.ok(midi.duration >= 7.99 && midi.duration < 12);
+    assert.ok(score.year <= 1930);
+    assert.equal(TUNES[score.id].file, 'music/' + score.file);
+    for (let i = 1; i < midi.notes.length; i++) {
+      assert.ok(Math.abs(midi.notes[i].start - midi.notes[i - 1].start - midi.notes[i - 1].duration) < 0.0001);
+    }
+  });
+}
+test('damaged, oversized and unfinished MIDI tracks are refused', () => {
+  const good = readFileSync(new URL('../web/music/jingle-bells.mid', import.meta.url));
+  for (const bad of [new Uint8Array(), good.subarray(0, good.length - 1), new Uint8Array(17000)]) {
+    assert.throws(() => readMidi(bad), /could not be read/);
+  }
+  for (const mutate of [
+    bytes => { bytes[0] = 0; },
+    bytes => { bytes[12] = 128; },
+    bytes => { bytes[13] = 0; bytes[12] = 0; },
+    bytes => { bytes[bytes.length - 2] = 46; },
+    bytes => { bytes[bytes.indexOf(144, 22) + 2] = 0; },
+  ]) { const bytes = Uint8Array.from(good); mutate(bytes); assert.throws(() => readMidi(bytes)); }
+});
+```
+<!-- END SOURCE: tests/music.test.mjs -->
+
 ## Drive the website in browser engines
 
 `tools/test-browser.mjs` opens the local site at `/christmas2026/`. It turns the globe with pointer and keyboard input and opens a present in the 3D view. It then changes the card, copies its link, and opens that link in a fresh page.
 
-The recipient page reads all three messages from the link. The tests also exercise the Canvas 2D fallback, a phone-sized touch viewport, reduced motion, and PNG downloads. Firefox and WebKit run the shared-card and editor flow in the simpler scene.
+The recipient page reads all three messages from the link. The tests also exercise the explicit Canvas 2D illustration, a phone-sized touch viewport, reduced motion, and PNG downloads. Firefox and WebKit run the shared-card and editor flow with their available 3D path, then test the illustration explicitly.
 
 When WebGPU is available, the suite renders an 8 by 8 image on the graphics card. It reads the pixels back and compares them with Blood's CPU reference image. The comparison uses the same shader, settings, seed, and time.
 
-With WebGPU available, the suite deliberately stops the graphics device while PNG capture waits for its work to finish. It then checks the downloaded PNG and the switch to Canvas. It also confirms that every card field matches its value before capture.
+With WebGPU available, the suite deliberately stops the graphics device while PNG capture waits for its work to finish. It then checks the downloaded PNG and the switch to WebGL 2. It also confirms that every card field matches its value before capture.
 
 When the phone view uses WebGPU, the test stops its graphics device after four of eight touch moves. It checks that the replacement canvas uses `touch-action: pan-y`, the CSS setting that permits vertical page scrolling. It then finishes the gesture, opens a present by touch, and taps **Back to the globe** to close the message.
 
@@ -643,7 +718,7 @@ try {
     const switchButton = page.locator('#simple-view');
     const switchCard = await page.evaluate(() => christmasApp.snapshot().card);
     let manuallySwitched = false;
-    if ((await page.evaluate(() => christmasApp.snapshot().renderer)) === 'webgpu') {
+    if ((await page.evaluate(() => christmasApp.snapshot().renderer)) !== 'simple') {
       try {
         await switchButton.click({ timeout: 3000 });
         manuallySwitched = true;
@@ -662,7 +737,7 @@ try {
     assert.ok(await switchButton.isDisabled());
     report.manualCanvasSwitch = manuallySwitched;
     check(true, manuallySwitched
-      ? 'A running WebGPU scene can switch to Canvas and release its resources'
+      ? 'A running 3D scene can switch to Canvas and release its resources'
       : 'Automatic Canvas fallback leaves the card usable and disables a second switch');
     await page.locator('[data-gift="0"]').click();
     assert.equal(await page.locator('#gift-message').innerText(), switchCard.memory);
@@ -692,8 +767,8 @@ try {
       });
       await savePicture(lossPage, 'recovered');
       assert.deepEqual(await lossPage.evaluate(() => christmasApp.snapshot().card), card);
-      check((await lossPage.evaluate(() => christmasApp.snapshot().renderer)) === 'simple',
-        'A GPU lost during picture export retries with Canvas and preserves every message');
+      check((await lossPage.evaluate(() => christmasApp.snapshot().renderer)) === 'webgl',
+        'A GPU lost during picture export retries with the same 3D scene in WebGL and preserves every message');
       report.pictureLossRecovery = true;
     }
     await lossPage.close();
@@ -796,7 +871,7 @@ try {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: tx + i * 9, y: ty }] });
       if (i === 4 && (await mobile.evaluate(() => christmasApp.snapshot().renderer)) === 'webgpu') {
         await mobile.evaluate(() => window.phoneTestDevice.destroy());
-        await mobile.waitForFunction(() => christmasApp.snapshot().renderer === 'simple'
+        await mobile.waitForFunction(() => christmasApp.snapshot().renderer === 'webgl'
           && document.querySelector('#globe').dataset.ready === 'true');
         check((await mobile.locator('#globe').evaluate(canvas => getComputedStyle(canvas).touchAction)) === 'pan-y',
           'GPU loss during a phone drag releases capture and restores normal touch scrolling');
@@ -871,6 +946,247 @@ try {
 ```
 <!-- END SOURCE: tools/test-browser.mjs -->
 
+## Compare the 3D paths and test music
+
+`tools/test-compatibility.mjs` disables WebGPU before opening the card in Chromium, Firefox, and WebKit. It checks that WebGL 2 draws the 3D scene and preserves the shared card. It also tests a refused WebGPU adapter and a lost WebGL context.
+
+Each engine renders an 8 by 8 WebGL image for comparison with Blood's CPU reference. The test reverses the rows returned by WebGL before comparing them. In a Chromium page with both 3D paths available, it compares complete 128 by 96 images for three camera, palette, and lighting setups.
+
+A channel is one of a pixel's red, green, blue, or opacity values, each from 0 to 255. At 128 by 96 pixels, the average size of the channel differences must be below 1.5. Fewer than 1% of values may differ by more than 24. The 8 by 8 CPU comparison requires an average difference below 3 and a maximum below 30.
+
+The limits allow small numerical differences between graphics implementations. They do not prove that every pixel matches on every device.
+
+The music checks confirm that opening a card leaves audio unstarted. They exercise preview, Stop, recipient playback, shared choices, MIDI downloads, and automatic stopping. An offline audio context renders each excerpt into samples without using the speakers. The tests check that the samples contain a signal and stay below the clipping level.
+
+After building the local site, run this suite on its own with `node tools/test-compatibility.mjs`. `npm run verify` runs it too. Results go to `build/compatibility-results.json` and the published verification record. Local audio checks are written under `build/`; they are not website assets.
+
+[Download test-compatibility.mjs](source/tools/test-compatibility.mjs.txt).
+
+<!-- SOURCE: tools/test-compatibility.mjs -->
+```javascript
+import assert from 'node:assert/strict';
+import { chromium, firefox, webkit, devices } from 'playwright';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve, join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startServer } from './server.mjs';
+import { encodeCard, decodeCard } from '../web/card-codec.js';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const remote = process.argv.indexOf('--url');
+const report = { checks: [], engines: [], pixels: [], audio: [] };
+const errors = [];
+const check = (value, message) => { assert.ok(value, message); report.checks.push(message); };
+const card = { recipient: 'Mira', sender: 'Rahul', greeting: 'The same little Christmas, on your phone.',
+  memory: 'A winter walk.', thanks: 'Thank you for this year.', wish: 'More days together.',
+  palette: 2, snow: 0.7, lights: true, seed: 26, music: 1 };
+let site, browser;
+async function ready(page, url) {
+  await page.goto(url);
+  await page.waitForFunction(() => document.body.dataset.ready === 'true');
+  await page.waitForFunction(() => document.querySelector('#globe').dataset.ready === 'true');
+}
+async function compareReference(page, base, name) {
+  const pixels = await page.evaluate(async base => {
+    const { openBlood } = await import(new URL('blood.js', base));
+    const { createWebGLRenderer } = await import(new URL('webgl-renderer.js', base));
+    const core = await openBlood({ reduced: true });
+    const canvas = document.createElement('canvas'); canvas.width = 8; canvas.height = 8;
+    const renderer = await createWebGLRenderer(canvas, core, { dimensions: () => ({ width: 8, height: 8, dpr: 1 }), onLost: () => {} });
+    try {
+      renderer.draw(0);
+      const gl = canvas.getContext('webgl2'), bytes = new Uint8Array(256);
+      gl.readPixels(0, 0, 8, 8, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+      const flipped = [];
+      for (let y = 7; y >= 0; y--) flipped.push(...bytes.slice(y * 32, (y + 1) * 32));
+      return flipped;
+    } finally { renderer.destroy(); core.close(); }
+  }, base);
+  if (remote >= 0) return;
+  const reference = readFileSync(join(root, 'build/reference.rgba'));
+  const diff = pixels.map((value, i) => Math.abs(value - reference[i]));
+  const mean = diff.reduce((a, b) => a + b, 0) / diff.length, max = Math.max(...diff);
+  check(mean < 3 && max < 30, name + ' WebGL agrees with the Blood CPU reference');
+  report.pixels.push({ engine: name, comparison: 'CPU', mean, max, pixels: 64 });
+}
+async function compareScenes(page, base) {
+  if ((await page.evaluate(() => christmasApp.snapshot().renderer)) !== 'webgpu') return;
+  const results = await page.evaluate(async base => {
+    const { openBlood } = await import(new URL('blood.js', base));
+    const { createRenderer } = await import(new URL('renderer.js', base));
+    const core = await openBlood({ reduced: true });
+    const canvases = [document.createElement('canvas'), document.createElement('canvas')];
+    for (const canvas of canvases) {
+      canvas.style.cssText = 'position:fixed;left:0;top:0;width:128px;height:96px';
+      document.body.append(canvas);
+    }
+    let gpu, gl;
+    try {
+      gpu = await createRenderer(canvases[0], core);
+      gl = await createRenderer(canvases[1], core, { webgl: true });
+      if (gpu.kind !== 'webgpu' || gl.kind !== 'webgl') throw Error('Both real 3D renderers are required for comparison.');
+      const results = [];
+      for (const [palette, lights, yaw, pitch] of [[0, true, -0.16, 0.23], [1, true, -0.8, 0.4], [2, false, 0.6, 0.7]]) {
+        core.setCard({ ...core.card, palette, lights });
+        const state = core.snapshot(); core.drag((state.yaw - yaw) / 4.5, (pitch - state.pitch) / 2);
+        const images = [], previews = [];
+        for (const renderer of [gpu, gl]) {
+          const bitmap = await renderer.capture(0);
+          const target = document.createElement('canvas'); target.width = bitmap.width; target.height = bitmap.height;
+          const ctx = target.getContext('2d'); ctx.drawImage(bitmap, 0, 0); bitmap.close();
+          images.push(ctx.getImageData(0, 0, target.width, target.height).data);
+          previews.push(target.toDataURL());
+        }
+        let total = 0, bad = 0, max = 0;
+        for (let i = 0; i < images[0].length; i++) {
+          const d = Math.abs(images[0][i] - images[1][i]); total += d; if (d > 24) bad++; max = Math.max(max, d);
+        }
+        results.push({ palette, lights, yaw, pitch, mean: total / images[0].length, max, badFraction: bad / images[0].length, pixels: 128 * 96, previews });
+      }
+      return results;
+    } finally {
+      gpu?.destroy(); gl?.destroy(); core.close();
+      for (const renderer of [gpu, gl]) renderer?.canvas.remove();
+    }
+  }, base);
+  for (const result of results) {
+    const previews = result.previews; delete result.previews;
+    console.log('Scene comparison', JSON.stringify(result));
+    if (result.mean >= 1.5 || result.badFraction >= 0.01) {
+      for (const [i, data] of previews.entries()) writeFileSync(join(root, 'build/compare-' + result.palette + '-' + i + '.png'), Buffer.from(data.split(',')[1], 'base64'));
+    }
+    report.pixels.push({ engine: 'chromium', comparison: 'WebGPU vs WebGL', ...result });
+    check(result.mean < 1.5 && result.badFraction < 0.01, 'WebGPU and WebGL keep the same artwork for palette ' + result.palette);
+  }
+}
+async function musicChecks(page, name, base) {
+  check((await page.evaluate(() => christmasApp.snapshot().music)).state === 'not-started', name + ' waits for the recipient before starting audio');
+  await page.bringToFront();
+  await page.getByRole('button', { name: 'Make it yours' }).click();
+  await page.getByLabel('Christmas music').selectOption('2');
+  await page.getByRole('button', { name: 'Preview music', exact: true }).click();
+  await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2 && christmasApp.snapshot().music.state === 'running');
+  await page.locator('#preview-music').click();
+  check((await page.evaluate(() => christmasApp.snapshot().music)).playing === 0, name + ' previews and stops the selected MIDI tune');
+  await page.getByRole('button', { name: 'Preview my card' }).click();
+  await page.locator('#editor-dialog').waitFor({ state: 'hidden' });
+  check((await decodeCard(new URL(page.url()).hash)).music === 2, name + ' saves the music choice in the shared URL');
+  await page.getByRole('button', { name: 'Play Silent Night', exact: true }).click();
+  await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2);
+  await page.locator('#play-music').click();
+  check((await page.evaluate(() => christmasApp.snapshot().music)).playing === 0, name + ' recipient can play and stop the tune');
+  const response = await page.request.get(base + 'music/silent-night.mid');
+  check(response.ok() && (await response.body()).subarray(0, 4).toString() === 'MThd', name + ' offers a real downloadable MIDI file');
+  const rendered = await page.evaluate(async base => {
+    const { TUNES, readMidi, scheduleMidi } = await import(new URL('music.js', base));
+    const results = [];
+    for (const tune of TUNES.filter(tune => tune.file)) {
+      const midi = readMidi(await (await fetch(new URL(tune.file, base))).arrayBuffer());
+      const rate = 22050, frames = Math.ceil((midi.duration + 0.3) * rate);
+      const offline = new OfflineAudioContext(1, frames, rate);
+      scheduleMidi(offline, midi, offline.destination, 0);
+      const audio = await offline.startRendering(), samples = audio.getChannelData(0);
+      let energy = 0, peak = 0;
+      for (const sample of samples) { energy += sample * sample; peak = Math.max(peak, Math.abs(sample)); }
+      results.push({ id: tune.id, duration: midi.duration, rms: Math.sqrt(energy / samples.length), peak, rate,
+        samples: Array.from(samples) });
+    }
+    return results;
+  }, base);
+  for (const audio of rendered) {
+    check(audio.rms > 0.005 && audio.peak > 0.03 && audio.peak < 1, name + ' renders audible, unclipped MIDI notes for tune ' + audio.id);
+    if (name === 'chromium') {
+      const bytes = Buffer.alloc(44 + audio.samples.length * 2);
+      bytes.write('RIFF'); bytes.writeUInt32LE(bytes.length - 8, 4); bytes.write('WAVEfmt ', 8); bytes.writeUInt32LE(16, 16);
+      bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(1, 22); bytes.writeUInt32LE(audio.rate, 24);
+      bytes.writeUInt32LE(audio.rate * 2, 28); bytes.writeUInt16LE(2, 32); bytes.writeUInt16LE(16, 34);
+      bytes.write('data', 36); bytes.writeUInt32LE(bytes.length - 44, 40);
+      audio.samples.forEach((sample, i) => bytes.writeInt16LE(Math.round(Math.max(-1, Math.min(1, sample)) * 32767), 44 + i * 2));
+      writeFileSync(join(root, 'build/music-check-' + audio.id + '.wav'), bytes);
+    }
+    delete audio.samples; report.audio.push({ engine: name, ...audio });
+  }
+  if (name === 'chromium') {
+    await page.getByRole('button', { name: 'Play Silent Night', exact: true }).click();
+    await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2);
+    await page.waitForFunction(() => christmasApp.snapshot().music.playing === 0, null, { timeout: 15000 });
+    check(true, 'The short MIDI excerpt stops by itself');
+  }
+}
+try {
+  const base = remote >= 0 ? process.argv[remote + 1] : (site = await startServer(join(root, process.argv.includes('--web') ? 'web' : '_site'))).url;
+  report.target = remote >= 0 ? base : 'local site at /christmas2026/';
+  const hash = await encodeCard(card);
+  for (const [name, engine] of [['chromium', chromium], ['firefox', firefox], ['webkit', webkit]]) {
+    const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+    const options = name === 'chromium' ? {
+      ...(existsSync(chrome) ? { executablePath: chrome } : { channel: 'chromium' }),
+      args: process.platform === 'linux' ? ['--enable-unsafe-webgpu', '--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'] : [],
+    } : {};
+    browser = await engine.launch({ headless: true, ...options });
+    const context = await browser.newContext({ reducedMotion: 'reduce',
+      ...(name === 'webkit' ? { ...devices['iPhone 11'], deviceScaleFactor: 2 } : { viewport: { width: 1000, height: 1000 } }) });
+    const page = await context.newPage();
+    page.on('pageerror', error => errors.push(name + ': ' + error.message));
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'gpu', { configurable: true, value: undefined });
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+        const result = get.call(this, kind, ...args); if (kind === 'webgl2' && result && this.id === 'globe') window.compatibilityGL = result;
+        return result;
+      };
+    });
+    await ready(page, base + hash);
+    assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), card);
+    check((await page.evaluate(() => christmasApp.snapshot().renderer)) === 'webgl', name + ' keeps the real 3D scene when WebGPU is unavailable');
+    await compareReference(page, base, name);
+    await page.screenshot({ path: join(root, 'build/compatible-' + name + '.png'), fullPage: true });
+    await page.locator('[data-gift="0"]').click();
+    assert.equal(await page.locator('#gift-message').innerText(), card.memory);
+    await page.getByRole('button', { name: 'Back to the globe' }).click();
+    await musicChecks(page, name, base);
+    if (name === 'chromium') {
+      const clean = await context.newPage();
+      await ready(clean, base + hash); await compareScenes(clean, base); await clean.close();
+      await page.bringToFront();
+      const before = await page.evaluate(() => christmasApp.snapshot().card);
+      await page.locator('#globe').scrollIntoViewIfNeeded();
+      const visible = await page.locator('#globe').boundingBox();
+      await page.mouse.move(visible.x + visible.width / 2, visible.y + visible.height / 2);
+      await page.mouse.down();
+      await page.evaluate(() => window.compatibilityGL.getExtension('WEBGL_lose_context').loseContext());
+      await page.waitForFunction(() => christmasApp.snapshot().renderer === 'simple' && document.querySelector('#globe').dataset.ready === 'true');
+      await page.mouse.up();
+      check((await page.locator('#globe').evaluate(canvas => getComputedStyle(canvas).touchAction)) === 'pan-y', 'WebGL context loss releases an active pointer before the final fallback');
+      assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), before);
+      await page.locator('[data-gift="2"]').click();
+      assert.equal(await page.locator('#gift-message').innerText(), card.wish);
+      await page.getByRole('button', { name: 'Back to the globe' }).click();
+      check(true, 'WebGL context loss keeps every card field and usable presents');
+      const failure = await context.newPage();
+      await failure.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: {
+        requestAdapter: async () => { throw Error('Forced adapter refusal'); },
+      } }));
+      await ready(failure, base + hash);
+      check((await failure.evaluate(() => christmasApp.snapshot().renderer)) === 'webgl', 'A WebGPU startup failure also keeps the same 3D artwork');
+      check((await failure.evaluate(() => christmasApp.snapshot().diagnostics)).some(value => value.includes('Forced adapter refusal')), 'Graphics diagnostics retain the actual startup failure');
+      await failure.close();
+    }
+    report.engines.push({ engine: name, version: browser.version(), renderer: 'webgl', music: true,
+      device: name === 'webkit' ? 'iPhone 11 browser emulation; no physical phone' : 'desktop' });
+    console.log(name + ' passed compatible 3D and MIDI checks.');
+    await context.close(); await browser.close(); browser = null;
+  }
+  assert.deepEqual(errors, []);
+  report.errors = errors;
+  console.log('Passed ' + report.checks.length + ' compatibility and music checks.');
+} finally {
+  writeFileSync(join(root, 'build/compatibility-results.json'), JSON.stringify(report, null, 2) + '\n');
+  await browser?.close(); await site?.close();
+}
+```
+<!-- END SOURCE: tools/test-compatibility.mjs -->
+
 ## Check the guide and publishing inputs
 
 The verification renders Smalldocs in strict mode, assembles the website, and checks its internal links. It refuses compiler caches and symbolic links in the site output. The GitHub workflow repeats the checks on Ubuntu 24.04 before deployment.
@@ -894,6 +1210,7 @@ run('node', ['tools/build.mjs'], root);
 run('npm', ['test'], root);
 run('npm', ['run', 'docs'], root);
 run('node', ['tools/site.mjs'], root);
+run('node', ['tools/test-compatibility.mjs'], root);
 run('node', ['tools/test-browser.mjs'], root);
 const browsers = JSON.parse(readFileSync(root + '/build/browser-results.json'));
 const build = JSON.parse(readFileSync(root + '/web/build.json'));
@@ -901,6 +1218,7 @@ writeFileSync(root + '/web/verification.json', JSON.stringify({
   checkedAt: new Date().toISOString(), platform: `${platform()} ${release()} ${arch()}`,
   compiler: build.compiler, wasm: build.wasm, blood: ['fresh native tests', 'check', 'lint', 'native preparation program', 'Wasm build'],
   javascript: 'node --test tests/*.test.mjs', browsers,
+  compatibility: JSON.parse(readFileSync(root + '/build/compatibility-results.json')),
 }, null, 2) + '\n');
 run('node', ['tools/site.mjs'], root);
 run('node', ['tools/check-links.mjs'], root);
@@ -909,7 +1227,7 @@ run('node', ['tools/check-links.mjs'], root);
 
 ## Know the scope of a result
 
-The local browser checks use Chrome on the Mac plus Playwright's Firefox and WebKit engines. The touch check uses a phone-sized browser context. It does not replace testing on a physical phone.
+The local browser checks use Chrome on the Mac plus Playwright's Firefox and WebKit engines. The touch check uses a phone-sized browser context. The compatibility suite also uses WebKit with iPhone 11 emulation. No physical iPhone was connected for these runs. Browser emulation does not test that phone's graphics driver or speaker.
 
 The generated Metal source is prepared and checked by Blood's emitter. The project does not build a native Mac window or claim native Metal runtime coverage. The shipped app is the browser version.
 

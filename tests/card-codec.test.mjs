@@ -4,7 +4,7 @@ import { encodeCard, decodeCard, shareURL, validateCard, MAX_HASH_CHARS } from '
 
 const example = () => ({ recipient: 'Mira 🎄', sender: 'Rahul', greeting: 'Happy Christmas!\nHave a beautiful year.',
   memory: 'A walk in the snow.', thanks: 'Thank you for the warm company.', wish: 'More days together.',
-  palette: 2, snow: 0.7, lights: false, seed: 26 });
+  palette: 2, snow: 0.7, lights: false, seed: 26, music: 0 });
 
 for (const compress of [false, true]) {
   test(`share link round trip, compression ${compress}`, async () => {
@@ -31,7 +31,7 @@ test('a compressed card cannot expand beyond the byte limit', async () => {
   await assert.rejects(() => decodeCard(`#card=1z.${encoded}`), /too large/);
 });
 test('invalid settings and overlong text are refused', () => {
-  for (const change of [{ palette: 3 }, { snow: NaN }, { snow: -1 }, { lights: 1 }, { seed: 65536 },
+  for (const change of [{ palette: 3 }, { snow: NaN }, { snow: -1 }, { lights: 1 }, { seed: 65536 }, { music: 3 }, { music: -1 }, { music: '1' },
     { sender: '' }, { recipient: 'x'.repeat(65) }, { memory: 'x'.repeat(241) }, { greeting: '\u0000' }]) {
     assert.throws(() => validateCard({ ...example(), ...change }));
   }
@@ -56,4 +56,16 @@ test('sharing removes local view options and preserves a GitHub Pages project pa
   assert.equal(link.pathname, '/christmas2026/');
   assert.equal(link.search, '');
   assert.deepEqual(await decodeCard(link.hash), example());
+});
+
+test('music choices round trip and old ten-field card links remain silent', async () => {
+  for (const music of [1, 2]) {
+    const card = { ...example(), music };
+    for (const compress of [false, true]) assert.deepEqual(await decodeCard(await encodeCard(card, { compress })), card);
+  }
+  const legacy = ['Mira', 'Rahul', 'A greeting', 'Memory', 'Thanks', 'Wish', 0, 0.55, 1, 26];
+  const hash = '#card=1j.' + Buffer.from(JSON.stringify(legacy)).toString('base64url');
+  assert.equal((await decodeCard(hash)).music, 0);
+  const missing = example(); delete missing.music;
+  assert.equal(validateCard(missing).music, 0);
 });

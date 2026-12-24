@@ -12,12 +12,12 @@ The `Params` structure holds camera angles, zoom, snow amount, shake strength, l
 
 `Scene.param_values` supplies values in the same order. `shader.pack_params` places them in 32 bytes. A second 32-byte buffer holds the canvas size, time, display scale, pointer position, and seed.
 
-| Buffer | WebGPU binding | Contents |
+| Buffer | Binding | Contents |
 |---|---|---|
 | Frame | 0 | Resolution, time, scale, pointer, seed |
 | Parameters | 1 | Camera, snow, shake, lights, theme, opened flags |
 
-The [renderer](renderer.md) connects both buffers to the drawing pipeline, which is the WebGPU setup that runs the shader.
+The [renderer](renderer.md) connects both buffers to the drawing pipeline, the graphics setup that runs the shader. The WebGPU and WebGL 2 paths use the same two 32-byte blocks.
 
 ## Build the scene from shapes
 
@@ -51,7 +51,7 @@ Blood places a shared limit of 256 loop iterations on each pixel. The shader use
 
 `main.blood` is a native preparation program. It loads the shader, writes the assembled WGSL module, and calls `Shader.msl()` to generate Metal source. It also writes the controls description and renders a small reference image on the CPU.
 
-The website uses the WGSL version. The Metal source shows how the same supported shader can target a native Mac host. This project does not ship a native Mac app or claim to test that generated source in a native window.
+The WebGPU path uses the WGSL version. The [build](build.md#translate-the-shader-for-webgl-2) also translates that WGSL for WebGL 2 to show the same scene. The Metal source shows how the same supported shader can target a native Mac host. This project does not ship a native Mac app or claim to test that generated source in a native window.
 
 [Download main.blood](source/main.blood.txt).
 

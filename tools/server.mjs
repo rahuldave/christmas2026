@@ -12,7 +12,7 @@ export async function startServer(dir, { port = 0, prefix = '/christmas2026/' } 
       if (path !== root && !path.startsWith(root + sep)) throw Error('Invalid path');
       if (statSync(path).isDirectory()) path = join(path, 'index.html');
       const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript',
-        '.wasm': 'application/wasm', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png',
+        '.wasm': 'application/wasm', '.mid': 'audio/midi', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png',
         '.json': 'application/json', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain', '.md': 'text/plain', '.blood': 'text/plain', '.wgsl': 'text/plain', '.metal': 'text/plain' }[extname(path)];
       response.writeHead(200, { 'Content-Type': mime || 'application/octet-stream', 'Cache-Control': 'no-store' });
       response.end(request.method === 'HEAD' ? undefined : readFileSync(path));

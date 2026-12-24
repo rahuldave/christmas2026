@@ -6,9 +6,11 @@ title: Store the card and move the camera
 
 ## Keep the card separate from the moving scene
 
-`Card` contains the names, greeting, three messages, colour theme, snow amount, lights, and scene seed. The seed is a number that makes the snow pattern repeat. A shared link saves the `Card` values.
+`Card` contains the names, greeting, three messages, colour theme, snow amount, lights, scene seed, and music choice. The seed is a number that makes the snow pattern repeat. A shared link saves the `Card` values.
 
 `Scene` adds the camera angles, zoom, animation time, shake strength, pause flag, and opened presents. Those values change while the recipient explores the globe. They are not included in the shared link.
+
+`Card.music` is 0 for no music, 1 for **Jingle Bells**, or 2 for **Silent Night**. Its default is 0. It stores the choice; the browser's [music player](music.md) holds the current playback state. Each recipient starts with playback stopped.
 
 `@derive(std.Json)` asks Blood to make the JSON reader and writer for `Card`. JSON is the text format used to move the fields between Blood and JavaScript. For Rust users, a similar task often uses Serde's derive attributes. Blood's JSON support comes from its standard library.
 
@@ -24,6 +26,7 @@ title: Store the card and move the camera
 | Palette | 0, 1, or 2 |
 | Snow | A finite number from 0 to 1 |
 | Seed | An integer from 0 to 65,535 |
+| Music | 0, 1, or 2 |
 
 The browser checks the form too. Blood repeats the checks because callers can invoke Wasm functions without using the form.
 
@@ -56,7 +59,7 @@ The `mut s` parameter gives the function exclusive access to change the scene, c
 
 `axis_interval` and `box_hit` calculate where that line enters and leaves a box. A ray parallel to one side needs a separate check to avoid division by zero. `cone_hit` checks the tree cones, so the tree and cabin block clicks on presents behind them. Present buttons remain available beside the greeting.
 
-`snow_position` gives repeatable particle positions to the simpler Canvas scene. The WebGPU shader calculates its own three-dimensional snow positions. Both paths use Blood's scene clock and shake strength.
+`snow_position` gives repeatable particle positions to the simpler Canvas scene. The 3D shader calculates its own snow positions in both WebGPU and WebGL 2. All drawing paths use Blood's scene clock and shake strength.
 
 ## Read the complete model
 
@@ -78,6 +81,7 @@ pub struct Card {
     pub snow: f32
     pub lights: bool
     pub seed: u32
+    pub music: u32 = 0
 }
 
 pub fn default_card() -> Card {
@@ -92,6 +96,7 @@ pub fn default_card() -> Card {
         snow: 0.55
         lights: true
         seed: 26
+        music: 0
     }
 }
 
@@ -110,7 +115,7 @@ pub fn valid_card(c: Card) -> bool {
         && text_fits(c.greeting, 280)
         && text_fits(c.memory, 240) && text_fits(c.thanks, 240) && text_fits(c.wish, 240)
         && c.palette < 3 && c.snow.is_finite() && c.snow >= 0.0 && c.snow <= 1.0
-        && c.seed <= 65535
+        && c.seed <= 65535 && c.music <= 2
 }
 
 pub struct Scene {

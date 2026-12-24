@@ -1,0 +1,156 @@
+[
+  {
+    "id": 1,
+    "file": "jingle-bells.mid",
+    "title": "Jingle Bells",
+    "bpm": 104,
+    "meter": [
+      4,
+      4
+    ],
+    "notes": [
+      [
+        71,
+        0.5
+      ],
+      [
+        71,
+        0.5
+      ],
+      [
+        71,
+        1
+      ],
+      [
+        71,
+        0.5
+      ],
+      [
+        71,
+        0.5
+      ],
+      [
+        71,
+        1
+      ],
+      [
+        71,
+        0.5
+      ],
+      [
+        74,
+        0.5
+      ],
+      [
+        67,
+        0.75
+      ],
+      [
+        69,
+        0.25
+      ],
+      [
+        71,
+        2
+      ],
+      [
+        71,
+        0.5
+      ],
+      [
+        71,
+        0.5
+      ],
+      [
+        71,
+        1
+      ],
+      [
+        71,
+        0.5
+      ],
+      [
+        71,
+        0.5
+      ],
+      [
+        71,
+        1
+      ],
+      [
+        71,
+        0.5
+      ],
+      [
+        74,
+        0.5
+      ],
+      [
+        67,
+        0.75
+      ],
+      [
+        69,
+        0.25
+      ],
+      [
+        71,
+        2
+      ]
+    ],
+    "source": "Songs of Service (1918), no. 139, printed page 226. James Pierpont; arrangement by Henry S. Sawyer, copyright 1911.",
+    "excerpt": "Top voice of the first two chorus bars, repeated once. No accompaniment.",
+    "url": "https://hymnary.org/hymn/SoS1918/139",
+    "scan": "https://hymnary.org/page/fetch/SoS1918/228/high/139",
+    "year": 1918
+  },
+  {
+    "id": 2,
+    "file": "silent-night.mid",
+    "title": "Silent Night",
+    "bpm": 45,
+    "meter": [
+      6,
+      8
+    ],
+    "notes": [
+      [
+        67,
+        0.75
+      ],
+      [
+        69,
+        0.25
+      ],
+      [
+        67,
+        0.5
+      ],
+      [
+        64,
+        1.5
+      ],
+      [
+        67,
+        0.75
+      ],
+      [
+        69,
+        0.25
+      ],
+      [
+        67,
+        0.5
+      ],
+      [
+        64,
+        1.5
+      ]
+    ],
+    "source": "Carols for Christmas Tide (1859), edited by J. Freeman Young, no. 1, page 3. Melody by Franz Xaver Gruber.",
+    "excerpt": "Top voice of the opening two bars. No accompaniment.",
+    "url": "https://www.hymnsandcarolsofchristmas.com/Hymns_and_Carols/silent_night_holy_night.htm",
+    "scan": "https://www.hymnsandcarolsofchristmas.com/Hymns_and_Carols/Images/JF_Young/C-Tide-03-High.jpg",
+    "year": 1859
+  }
+]

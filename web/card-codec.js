@@ -17,18 +17,22 @@ export function validateCard(value) {
   if (!Number.isFinite(value.snow) || value.snow < 0 || value.snow > 1) throw Error('The snowfall setting is invalid.');
   if (typeof value.lights !== 'boolean') throw Error('The lights setting is invalid.');
   if (!Number.isInteger(value.seed) || value.seed < 0 || value.seed > 65535) throw Error('The scene seed is invalid.');
-  Object.assign(card, { palette: value.palette, snow: value.snow, lights: value.lights, seed: value.seed });
+  const music = value.music === undefined ? 0 : value.music;
+  if (!Number.isInteger(music) || music < 0 || music > 2) throw Error('Choose one of the Christmas tunes, or no music.');
+  Object.assign(card, { music, palette: value.palette, snow: value.snow, lights: value.lights, seed: value.seed });
   return card;
 }
 
 function compact(card) {
-  return [card.recipient, card.sender, card.greeting, card.memory, card.thanks, card.wish,
+  const values = [card.recipient, card.sender, card.greeting, card.memory, card.thanks, card.wish,
     card.palette, Math.round(card.snow * 100) / 100, card.lights ? 1 : 0, card.seed];
+  if (card.music) values.push(card.music);
+  return values;
 }
 function expand(a) {
-  if (!Array.isArray(a) || a.length !== 10 || (a[8] !== 0 && a[8] !== 1)) throw Error('The card has an invalid format.');
+  if (!Array.isArray(a) || ![10, 11].includes(a.length) || (a[8] !== 0 && a[8] !== 1)) throw Error('The card has an invalid format.');
   return validateCard({ recipient: a[0], sender: a[1], greeting: a[2], memory: a[3], thanks: a[4], wish: a[5],
-    palette: a[6], snow: a[7], lights: a[8] === 1, seed: a[9] });
+    palette: a[6], snow: a[7], lights: a[8] === 1, seed: a[9], music: a.length === 11 ? a[10] : 0 });
 }
 function base64url(bytes) {
   return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');

@@ -4,8 +4,12 @@
   "clang": "Homebrew clang version 20.1.3",
   "linker": "LLD 22.1.2 (https://github.com/rust-lang/llvm-project.git 1cb4e3833c1919c2e6fb579a23ac0e2b22587b7e)",
   "wasm": {
-    "bytes": 520399,
-    "sha256": "d1ba1fa08c333bb7418f5deb9fc58dad7a5749482cbaa51e4d163fd2fd31ee50"
+    "bytes": 521152,
+    "sha256": "4d104f66975b144ba7e9cd61cc3747263739e9652f95249724ee2a45fae6705d"
+  },
+  "webgl": {
+    "sha256": "703fceb25b4c32e17dec18fee7d3d94e8fb348675964134a9023ae1e8b949937",
+    "translator": "naga-wasm 31.1.0 (Naga 31.0.1)"
   },
   "shader": {
     "bytes": 12821,
@@ -22,7 +26,7 @@
     },
     {
       "path": "model.blood",
-      "sha256": "fa80276d47c70337ebdc9eda756860a746623aa0c0d7d26f375eeae3f4862624"
+      "sha256": "69fa51554e5643546c450b8d39dd1f5d3537223e2200637417b0f5bc26ce6575"
     },
     {
       "path": "browser.blood",
@@ -39,6 +43,22 @@
     {
       "path": "scene.wgsl",
       "sha256": "d36c71955518e19d50181b58582c2d72b4153632b1e8e95aafbb8081f61b8067"
+    },
+    {
+      "path": "tools/shader-gl.mjs",
+      "sha256": "43c5012d5873d00e2cbcea02c9d74ae7afd3091e4e485a39050cc8e6851172b7"
+    },
+    {
+      "path": "tools/music.mjs",
+      "sha256": "8fcdf45292fc8629838f1d14460294f07ffa6d523b973e9b4ddf27e3cb26ace0"
+    },
+    {
+      "path": "music/scores.json",
+      "sha256": "f0afdfb149985cbde8861a81be4a2982d84d4ae6d9e0ece520bb3d2f2c9a132c"
+    },
+    {
+      "path": "package-lock.json",
+      "sha256": "4ba2e515e350e099ee6dc4418b3bf3ea8ff4325e83e00b1f43247a1b76ac25b0"
     }
   ],
   "exports": [

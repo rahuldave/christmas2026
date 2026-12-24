@@ -11,6 +11,7 @@ project:
     - fallback.md
     - page.md
     - sharing.md
+    - music.md
     - pictures.md
     - build.md
     - tests.md
@@ -46,6 +47,7 @@ website:
       - fallback.md
       - page.md
       - sharing.md
+      - music.md
       - pictures.md
       - build.md
       - tests.md

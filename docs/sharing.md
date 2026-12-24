@@ -14,7 +14,7 @@ The link contains the messages. Anyone with the full link can read them. The tex
 
 ## Validate the card
 
-`validateCard` checks text types, character limits, required names, colour choices, snow amount, lights, and seed. It normalizes Unicode text and removes unknown fields by constructing a new object.
+`validateCard` checks text types, character limits, required names, colour choices, snow amount, lights, seed, and music choice. It normalizes Unicode text and removes unknown fields by constructing a new object. A missing music choice becomes 0 for no music.
 
 Normalization gives equivalent written characters one consistent representation. For example, an accented letter can be stored as one character or as a letter followed by an accent. The link writer uses the normalized form.
 
@@ -32,6 +32,9 @@ The validation limits match the Blood model. The JSON text passed into Blood als
 | 6, 7 | Palette and snow amount |
 | 8 | Lights, as 0 or 1 |
 | 9 | Scene seed |
+| 10, when present | Music choice, 1 or 2 |
+
+With no music, the array keeps its ten-value format. A selected tune adds an eleventh value. The decoder accepts both lengths, so existing ten-value links remain valid and silent. The link stores the music number, not the MIDI file or whether playback is running.
 
 The encoder tries the browser's Deflate compression. It keeps the compressed form only when it saves space. Base64url then represents the bytes with characters suitable for a URL.
 
@@ -43,7 +46,7 @@ The prefix `1j` means version 1 with plain JSON bytes. The prefix `1z` means ver
 
 The decoder reads UTF-8, parses JSON, expands the fixed array into named fields, and validates the result. The page then passes the card to Blood, where it is checked again.
 
-`shareURL` keeps the website path and replaces the fragment. It removes temporary view options, such as `?view=simple`, from the shared link.
+`shareURL` keeps the website path and replaces the fragment. It removes temporary view options, such as `?view=webgl` and `?view=simple`, from the shared link.
 
 ## Keep each sent link unchanged
 
@@ -76,18 +79,22 @@ export function validateCard(value) {
   if (!Number.isFinite(value.snow) || value.snow < 0 || value.snow > 1) throw Error('The snowfall setting is invalid.');
   if (typeof value.lights !== 'boolean') throw Error('The lights setting is invalid.');
   if (!Number.isInteger(value.seed) || value.seed < 0 || value.seed > 65535) throw Error('The scene seed is invalid.');
-  Object.assign(card, { palette: value.palette, snow: value.snow, lights: value.lights, seed: value.seed });
+  const music = value.music === undefined ? 0 : value.music;
+  if (!Number.isInteger(music) || music < 0 || music > 2) throw Error('Choose one of the Christmas tunes, or no music.');
+  Object.assign(card, { music, palette: value.palette, snow: value.snow, lights: value.lights, seed: value.seed });
   return card;
 }
 
 function compact(card) {
-  return [card.recipient, card.sender, card.greeting, card.memory, card.thanks, card.wish,
+  const values = [card.recipient, card.sender, card.greeting, card.memory, card.thanks, card.wish,
     card.palette, Math.round(card.snow * 100) / 100, card.lights ? 1 : 0, card.seed];
+  if (card.music) values.push(card.music);
+  return values;
 }
 function expand(a) {
-  if (!Array.isArray(a) || a.length !== 10 || (a[8] !== 0 && a[8] !== 1)) throw Error('The card has an invalid format.');
+  if (!Array.isArray(a) || ![10, 11].includes(a.length) || (a[8] !== 0 && a[8] !== 1)) throw Error('The card has an invalid format.');
   return validateCard({ recipient: a[0], sender: a[1], greeting: a[2], memory: a[3], thanks: a[4], wish: a[5],
-    palette: a[6], snow: a[7], lights: a[8] === 1, seed: a[9] });
+    palette: a[6], snow: a[7], lights: a[8] === 1, seed: a[9], music: a.length === 11 ? a[10] : 0 });
 }
 function base64url(bytes) {
   return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
