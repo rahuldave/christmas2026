@@ -233,7 +233,7 @@ Closing the wrapper releases both the scene and its temporary byte areas:
 
 `closed` makes a second close harmless. The page calls this cleanup when it leaves permanently. The [page chapter](page.md) shows where that happens.
 
-Try changing the greeting in the editor. **Preview my card** writes it into Blood. With photos, the draft stays in the page until **Share this card** saves it and updates the address with a short link. Without photos, preview can write the older self-contained link. The [Wasm tests](tests.md#execute-the-wasm-exports-in-node.js) call the compiled module directly to check the text round trip.
+Try changing the greeting in the editor. **Preview my card** writes it into Blood. If you upload a picture or change a stock picture's shape, the draft stays in the page until **Share this card** saves it. A card with no `photos` entries can use the older self-contained link at preview. The unchanged stock pictures come with the app. The [Wasm tests](tests.md#execute-the-wasm-exports-in-node.js) call the compiled module directly to check the text round trip.
 
 ## Read the complete files
 

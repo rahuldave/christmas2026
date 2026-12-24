@@ -2,6 +2,8 @@
 
 A little Christmas is a snow globe card that you can send with a short link. Turn the globe, shake the snow, and open three presents. Each present holds a personal message and an optional 128 by 128 pixel photo in four gray shades.
 
+The presents begin with stock pictures of a winter cabin, hot chocolate, and a snowy Christmas tree. Open them to try the photo effects before making your card. Upload your own picture to replace a stock photo, or choose **Use stock photo** to restore it. The [photo guide](docs/photos.md) gives the credits and explains the functions that choose and draw each photo beside their code.
+
 [Open the card](https://rahuldave.com/christmas2026/) or [read the code guide](https://rahuldave.com/christmas2026/learn/).
 
 The app is written in the Blood programming language, using version 0.0.19. It compiles to WebAssembly (Wasm) and uses Blood's first-party `shader`, `math`, and `color` packages. WebGPU and WebGL 2 draw the same 3D scene. A Canvas 2D illustration runs if both 3D paths fail or you choose **Simpler scene**. The editor uses standard HTML fields and dialogs.

@@ -206,7 +206,7 @@ Other checks keep HTML-shaped messages as text, preserve the first sent link aft
 
 The bytes and text lengths must match the format exactly. Other cases reject damaged data, unsupported shapes, and the wrong number of photo slots. A slot is one place in the three-item photo array; `null` means that present has no photo.
 
-The wrapper test loads the compiled Wasm, saves words with photos, and checks the joined card. Reset must clear the photos and restore Blood's defaults. The older URL writer must reject a photo card instead of silently omitting its images.
+The wrapper test loads the compiled Wasm, saves words with photos, and checks the joined card. Reset must clear the card's `photos` entries and restore Blood's defaults. The default stock pictures remain available from the app. The older URL writer must reject a card with `photos` entries instead of silently omitting their images.
 
 `tests/worker.test.mjs` uses the Worker code with local R2 storage and the SQLite counter. It saves and retrieves a complete card, checks that a later edit gets another ID, and rejects invalid requests before they create files. One test asks for 110 reservations together:
 
@@ -233,7 +233,7 @@ Status 204 means the counter accepted a reservation. Status 429 means it refused
 ```
 <!-- END SNIPPET: tools/test-photos.mjs -->
 
-The recipient must get the complete card, with closed presents and music stopped. The suite also turns all photo shapes, removes a photo, resets to a fresh card, and reloads a saved card. If the saving service fails, the existing photos and address must remain intact and Share must become usable again.
+The recipient must get the complete card, with closed presents and music stopped. The suite also turns all photo shapes, restores a stock photo, resets to a fresh card, and reloads a saved card. If the saving service fails, the existing photos and address must remain intact and Share must become usable again.
 
 The timing checks hold an incoming card response while **Make your own** starts a fresh card. A separate check holds two save responses and releases the older one first:
 
@@ -2069,9 +2069,25 @@ import { readFileSync } from 'node:fs';
 import { packPhoto, unpackPhoto, validatePhotos, PHOTO_BYTES } from '../web/photo-data.js';
 import { validateCard, encodeCard } from '../web/card-codec.js';
 import { openBlood } from '../web/blood.js';
+import { STOCK_PHOTOS, giftPhoto } from '../web/stock-photos.js';
 
 const levels = Uint8Array.from({ length: 128 * 128 }, (_, i) => i % 4);
 const photo = { data: packPhoto(levels), shape: 'relief' };
+
+test('three licensed stock photos fill empty presents and personal photos take priority', () => {
+  assert.equal(STOCK_PHOTOS.length, 3);
+  assert.equal(new Set(STOCK_PHOTOS.map(photo => photo.data)).size, 3);
+  STOCK_PHOTOS.forEach((stock, i) => {
+    assert.equal(unpackPhoto(stock.data).length, 16384);
+    assert.ok(Object.isFrozen(stock));
+    assert.match(stock.url, /^https:\/\/unsplash\.com\/photos\//);
+    assert.ok(stock.artist && stock.title);
+    assert.equal(giftPhoto(undefined, i), stock);
+    assert.equal(giftPhoto([null, null, null], i), stock);
+  });
+  assert.equal(giftPhoto([photo, null, null], 0), photo);
+  assert.equal(giftPhoto([photo, null, null], 1), STOCK_PHOTOS[1]);
+});
 
 test('128 by 128 photos use exactly two bits per pixel and round trip', () => {
   assert.equal(PHOTO_BYTES, 4096);
@@ -2208,6 +2224,7 @@ import { fileURLToPath } from 'node:url';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { startServer } from './server.mjs';
 import { workerRuntime } from './worker-runtime.mjs';
+import { STOCK_PHOTOS } from '../web/stock-photos.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const publicSite = process.argv.includes('--public');
@@ -2230,6 +2247,18 @@ try {
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(url + '?view=simple');
       await page.waitForSelector('body[data-ready="true"]');
+      for (let i = 0; i < 3; i++) {
+        await page.locator(`[data-gift="${i}"]`).click();
+        await page.locator('#gift-photo canvas[data-photo-ready="true"]').waitFor();
+        assert.equal(await page.locator('#gift-photo-credit').isVisible(), true);
+        assert.equal(await page.locator('#gift-photo-source').getAttribute('href'), STOCK_PHOTOS[i].url);
+        assert.ok((await page.locator('#gift-photo-source').textContent()).includes(STOCK_PHOTOS[i].artist));
+        if (name === 'chromium') {
+          mkdirSync(resolve(root, 'build'), { recursive: true });
+          await page.locator('#gift-dialog').screenshot({ path: resolve(root, 'build/stock-present-' + i + '.png') });
+        }
+        await page.getByRole('button', { name: 'Back to the globe' }).click();
+      }
       const fixture = Buffer.from(await page.evaluate(() => {
         const c = document.createElement('canvas'); c.width = 256; c.height = 180;
         const x = c.getContext('2d'); x.fillStyle = '#eee'; x.fillRect(0, 0, 256, 180);
@@ -2242,8 +2271,23 @@ try {
       await page.locator('[name=music]').selectOption('1');
       for (let i = 0; i < 3; i++) {
         const box = page.locator(`[data-photo-editor="${i}"]`);
+        const beforePhoto = await box.locator('canvas').evaluate(canvas => canvas.toDataURL());
+        if (i === 0) await page.evaluate(() => {
+          const original = HTMLImageElement.prototype.decode;
+          HTMLImageElement.prototype.decode = async function () {
+            await original.call(this);
+            await new Promise(resolve => { window.releasePhotoDecode = () => { HTMLImageElement.prototype.decode = original; resolve(); }; });
+          };
+        });
         await box.locator('input').setInputFiles({ name: 'winter.png', mimeType: 'image/png', buffer: fixture });
+        if (i === 0) {
+          await page.waitForFunction(() => typeof window.releasePhotoDecode === 'function');
+          await box.locator('select').selectOption('bubble');
+          await page.evaluate(() => window.releasePhotoDecode());
+        }
         await box.locator('[data-photo-status]').filter({ hasText: '4 KiB' }).waitFor();
+        await page.waitForFunction(({ i, before }) => document.querySelectorAll('[data-photo-editor] canvas')[i].toDataURL() !== before, { i, before: beforePhoto });
+        if (i === 0) assert.equal(await box.locator('select').inputValue(), 'bubble');
         await box.locator('select').selectOption(['relief', 'bubble', 'swirl'][i]);
       }
       if (worker) assert.equal((await (await worker.getR2Bucket('CARDS')).list()).objects.length, results.length * 2);
@@ -2279,6 +2323,11 @@ try {
       await recipient.locator('[data-photo-editor="0"] button').click();
       await recipient.getByRole('button', { name: 'Preview my card' }).click();
       await recipient.locator('#editor-dialog').waitFor({ state: 'hidden' });
+      await recipient.locator('[data-gift="0"]').click();
+      await recipient.locator('#gift-photo canvas[data-photo-ready="true"]').waitFor();
+      assert.equal(await recipient.locator('#gift-photo-credit').isVisible(), true);
+      assert.equal(await recipient.locator('#gift-photo-source').getAttribute('href'), STOCK_PHOTOS[0].url);
+      await recipient.getByRole('button', { name: 'Back to the globe' }).click();
       await recipient.locator('#share-card').click(); await recipient.locator('#share-dialog[open]').waitFor();
       const second = await recipient.locator('#share-url').inputValue(); assert.notEqual(second, link);
       savedIDs.push(new URL(second).hash.slice(3));
@@ -2344,7 +2393,7 @@ try {
         } finally { releaseRead(); await loading.close(); }
       }
       assert.equal(errors.length, 0, errors.join('\n'));
-      results.push({ engine: name, checks: ['local crop and packing', 'three photo shapes', 'keyboard rotation', 'phone layout',
+      results.push({ engine: name, checks: ['three default stock photos with credits', 'personal photo replacement', 'shape choice survives photo loading', 'restore stock photo', 'local crop and packing', 'three photo shapes', 'keyboard rotation', 'phone layout',
         'upload only on Share', 'short link', 'recipient restores photos and music choice', 'immutable sent card', 'remove photo', 'fresh-card reset', 'reload', 'service failure preserves photos and URL',
         ...(publicSite ? [] : ['fresh card cancels an initial read', 'reset cancels a save', 'old save cannot unlock a newer save'])], linkCharacters: link.length });
       await context.close();

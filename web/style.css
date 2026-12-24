@@ -178,3 +178,5 @@ input[type='range'] { width: 100%; margin: 18px 0 8px; accent-color: #58705b; cu
 .photo-view-controls input { width:100%; accent-color:#326446; min-height:32px; }
 [hidden] { display:none !important; }
 @media (max-width:440px) { .gift-photo canvas { height:250px; } .photo-editor-actions button { width:100%; } }
+.photo-credit { font-size:.75rem; line-height:1.5; margin:.7rem 0; color:#53624e; }
+.photo-credit a { color:inherit; text-decoration:underline; text-underline-offset:.15em; }

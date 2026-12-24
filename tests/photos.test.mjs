@@ -4,9 +4,25 @@ import { readFileSync } from 'node:fs';
 import { packPhoto, unpackPhoto, validatePhotos, PHOTO_BYTES } from '../web/photo-data.js';
 import { validateCard, encodeCard } from '../web/card-codec.js';
 import { openBlood } from '../web/blood.js';
+import { STOCK_PHOTOS, giftPhoto } from '../web/stock-photos.js';
 
 const levels = Uint8Array.from({ length: 128 * 128 }, (_, i) => i % 4);
 const photo = { data: packPhoto(levels), shape: 'relief' };
+
+test('three licensed stock photos fill empty presents and personal photos take priority', () => {
+  assert.equal(STOCK_PHOTOS.length, 3);
+  assert.equal(new Set(STOCK_PHOTOS.map(photo => photo.data)).size, 3);
+  STOCK_PHOTOS.forEach((stock, i) => {
+    assert.equal(unpackPhoto(stock.data).length, 16384);
+    assert.ok(Object.isFrozen(stock));
+    assert.match(stock.url, /^https:\/\/unsplash\.com\/photos\//);
+    assert.ok(stock.artist && stock.title);
+    assert.equal(giftPhoto(undefined, i), stock);
+    assert.equal(giftPhoto([null, null, null], i), stock);
+  });
+  assert.equal(giftPhoto([photo, null, null], 0), photo);
+  assert.equal(giftPhoto([photo, null, null], 1), STOCK_PHOTOS[1]);
+});
 
 test('128 by 128 photos use exactly two bits per pixel and round trip', () => {
   assert.equal(PHOTO_BYTES, 4096);

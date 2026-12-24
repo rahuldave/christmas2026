@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { startServer } from './server.mjs';
 import { workerRuntime } from './worker-runtime.mjs';
+import { STOCK_PHOTOS } from '../web/stock-photos.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const publicSite = process.argv.includes('--public');
@@ -27,6 +28,18 @@ try {
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(url + '?view=simple');
       await page.waitForSelector('body[data-ready="true"]');
+      for (let i = 0; i < 3; i++) {
+        await page.locator(`[data-gift="${i}"]`).click();
+        await page.locator('#gift-photo canvas[data-photo-ready="true"]').waitFor();
+        assert.equal(await page.locator('#gift-photo-credit').isVisible(), true);
+        assert.equal(await page.locator('#gift-photo-source').getAttribute('href'), STOCK_PHOTOS[i].url);
+        assert.ok((await page.locator('#gift-photo-source').textContent()).includes(STOCK_PHOTOS[i].artist));
+        if (name === 'chromium') {
+          mkdirSync(resolve(root, 'build'), { recursive: true });
+          await page.locator('#gift-dialog').screenshot({ path: resolve(root, 'build/stock-present-' + i + '.png') });
+        }
+        await page.getByRole('button', { name: 'Back to the globe' }).click();
+      }
       const fixture = Buffer.from(await page.evaluate(() => {
         const c = document.createElement('canvas'); c.width = 256; c.height = 180;
         const x = c.getContext('2d'); x.fillStyle = '#eee'; x.fillRect(0, 0, 256, 180);
@@ -39,8 +52,23 @@ try {
       await page.locator('[name=music]').selectOption('1');
       for (let i = 0; i < 3; i++) {
         const box = page.locator(`[data-photo-editor="${i}"]`);
+        const beforePhoto = await box.locator('canvas').evaluate(canvas => canvas.toDataURL());
+        if (i === 0) await page.evaluate(() => {
+          const original = HTMLImageElement.prototype.decode;
+          HTMLImageElement.prototype.decode = async function () {
+            await original.call(this);
+            await new Promise(resolve => { window.releasePhotoDecode = () => { HTMLImageElement.prototype.decode = original; resolve(); }; });
+          };
+        });
         await box.locator('input').setInputFiles({ name: 'winter.png', mimeType: 'image/png', buffer: fixture });
+        if (i === 0) {
+          await page.waitForFunction(() => typeof window.releasePhotoDecode === 'function');
+          await box.locator('select').selectOption('bubble');
+          await page.evaluate(() => window.releasePhotoDecode());
+        }
         await box.locator('[data-photo-status]').filter({ hasText: '4 KiB' }).waitFor();
+        await page.waitForFunction(({ i, before }) => document.querySelectorAll('[data-photo-editor] canvas')[i].toDataURL() !== before, { i, before: beforePhoto });
+        if (i === 0) assert.equal(await box.locator('select').inputValue(), 'bubble');
         await box.locator('select').selectOption(['relief', 'bubble', 'swirl'][i]);
       }
       if (worker) assert.equal((await (await worker.getR2Bucket('CARDS')).list()).objects.length, results.length * 2);
@@ -76,6 +104,11 @@ try {
       await recipient.locator('[data-photo-editor="0"] button').click();
       await recipient.getByRole('button', { name: 'Preview my card' }).click();
       await recipient.locator('#editor-dialog').waitFor({ state: 'hidden' });
+      await recipient.locator('[data-gift="0"]').click();
+      await recipient.locator('#gift-photo canvas[data-photo-ready="true"]').waitFor();
+      assert.equal(await recipient.locator('#gift-photo-credit').isVisible(), true);
+      assert.equal(await recipient.locator('#gift-photo-source').getAttribute('href'), STOCK_PHOTOS[0].url);
+      await recipient.getByRole('button', { name: 'Back to the globe' }).click();
       await recipient.locator('#share-card').click(); await recipient.locator('#share-dialog[open]').waitFor();
       const second = await recipient.locator('#share-url').inputValue(); assert.notEqual(second, link);
       savedIDs.push(new URL(second).hash.slice(3));
@@ -141,7 +174,7 @@ try {
         } finally { releaseRead(); await loading.close(); }
       }
       assert.equal(errors.length, 0, errors.join('\n'));
-      results.push({ engine: name, checks: ['local crop and packing', 'three photo shapes', 'keyboard rotation', 'phone layout',
+      results.push({ engine: name, checks: ['three default stock photos with credits', 'personal photo replacement', 'shape choice survives photo loading', 'restore stock photo', 'local crop and packing', 'three photo shapes', 'keyboard rotation', 'phone layout',
         'upload only on Share', 'short link', 'recipient restores photos and music choice', 'immutable sent card', 'remove photo', 'fresh-card reset', 'reload', 'service failure preserves photos and URL',
         ...(publicSite ? [] : ['fresh card cancels an initial read', 'reset cancels a save', 'old save cannot unlock a newer save'])], linkCharacters: link.length });
       await context.close();

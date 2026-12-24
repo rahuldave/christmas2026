@@ -46,3 +46,20 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Stock photographs
+-----------------
+The three bundled stock photos are adapted from photographs on Unsplash.
+They were centre-cropped to 128 by 128 pixels and reduced to four gray shades.
+Their photographic content is used under the Unsplash License, not the MIT
+license for this project's code.
+License: https://unsplash.com/license
+
+Winter cabin: Lucas Larsson
+https://unsplash.com/photos/NAXCAsn7Ds0
+
+Hot chocolate: Nataliya Melnychuk
+https://unsplash.com/photos/24GYjEtcgY0
+
+Christmas tree in snow: Steven Cordes
+https://unsplash.com/photos/cWFcMmhnRFo

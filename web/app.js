@@ -5,6 +5,7 @@ import { makePicture } from './picture.js?v=1.2.0';
 import { TUNES, createMusicPlayer } from './music.js?v=1.2.0';
 import { readPhoto, paintPhoto, createPhotoView } from './photos.js?v=1.2.0';
 import { saveCard, loadCard } from './card-service.js?v=1.2.0';
+import { giftPhoto, STOCK_PHOTOS } from './stock-photos.js?v=1.2.1';
 
 const $ = id => document.getElementById(id);
 const form = $('editor-form');
@@ -80,13 +81,14 @@ function formCard() {
 }
 function updatePhotoEditor(i) {
   const box = form.querySelector(`[data-photo-editor="${i}"]`), photo = draftPhotos[i];
+  const shown = giftPhoto(draftPhotos, i);
   const canvas = box.querySelector('canvas'), select = box.querySelector('select');
-  canvas.hidden = !photo; select.disabled = !photo;
+  canvas.hidden = false; select.disabled = false;
   box.querySelector('button').disabled = !photo;
   box.querySelector('input').value = '';
-  box.querySelector('[data-photo-status]').textContent = photo ? '128 × 128 pixels, four gray shades, 4 KiB.' : 'Optional. Your original stays on your device.';
-  select.value = photo?.shape || 'relief';
-  if (photo) paintPhoto(canvas, photo);
+  box.querySelector('[data-photo-status]').textContent = photo ? '128 × 128 pixels, four gray shades, 4 KiB.' : 'Stock photo shown. Choose your own photo to replace it.';
+  select.value = shown.shape;
+  paintPhoto(canvas, shown);
 }
 function updateMusic() {
   if (!core || stopped) return;
@@ -146,7 +148,12 @@ function openGift(i, opener = renderer?.canvas) {
   action(5 + i);
   $('gift-title').textContent = giftNames[i];
   $('gift-message').textContent = core.card[giftFields[i]] || 'A little love, just for you.';
-  photoView.setPhoto(core.card.photos?.[i] || null);
+  const photo = giftPhoto(core.card.photos, i);
+  const credit = STOCK_PHOTOS.find(stock => stock.data === photo.data);
+  photoView.setPhoto(photo);
+  $('gift-photo-credit').hidden = !credit;
+  if (credit) { $('gift-photo-source').textContent = credit.artist + ' on Unsplash'; $('gift-photo-source').href = credit.url; }
+  $('gift-photo').querySelector('canvas').setAttribute('aria-label', credit ? credit.title + '. Drag sideways or use Turn to view it.' : 'Your gift photo. Drag sideways or use Turn to view it.');
   showDialog('gift-dialog', opener);
 }
 function bindCanvas() {
@@ -307,12 +314,16 @@ async function start() {
       try {
         const photo = await readPhoto(file);
         if (revision !== photoRevisions[i] || !$('editor-dialog').open) return;
-        draftPhotos[i] = photo; editorRevision++; updatePhotoEditor(i); $('editor-error').textContent = '';
+        draftPhotos[i] = { ...photo, shape: box.querySelector('select').value };
+        editorRevision++; updatePhotoEditor(i); $('editor-error').textContent = '';
       } catch (error) {
         if (revision === photoRevisions[i]) { $('editor-error').textContent = error.message; updatePhotoEditor(i); }
       } finally { if (revision === photoRevisions[i]) pendingPhotos.delete(i); }
     });
-    listen(box.querySelector('select'), 'change', event => { if (draftPhotos[i]) { draftPhotos[i].shape = event.target.value; editorRevision++; } });
+    listen(box.querySelector('select'), 'change', event => {
+      draftPhotos[i] = { data: giftPhoto(draftPhotos, i).data, shape: event.target.value };
+      editorRevision++; updatePhotoEditor(i);
+    });
     listen(box.querySelector('button'), 'click', () => { photoRevisions[i]++; pendingPhotos.delete(i); draftPhotos[i] = null; editorRevision++; updatePhotoEditor(i); });
   }
   listen($('preview-music'), 'click', () => playMusic(Number(form.elements.music.value)));

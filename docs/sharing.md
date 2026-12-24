@@ -6,9 +6,11 @@ New shares send a card to a Cloudflare Worker, the small server program that sav
 
 Anyone with the complete link can read its messages and photos. The app does not encrypt the card data, and the service operator can read saved cards. Browser history, a clipboard, or a messaging service may also keep copies.
 
-Older cards store their words and choices after `#card=` in the URL. That part is called the fragment. `web/card-codec.js` still reads those links and writes them when a card without photos cannot use the saving service. The rest of this chapter explains that format and the validation shared by both kinds of link.
+Older cards store their words and choices after `#card=` in the URL. That part is called the fragment. `web/card-codec.js` still reads those links. If a card has no entries in its `photos` list and cannot use the saving service, it writes that format too. The rest of this chapter explains the format and the validation shared by both kinds of link.
 
-A browser does not send a fragment in its initial request for the page. For a short link, the app then sends the ID to the Worker to retrieve the saved card. For an older link, it reads the words directly from the fragment. Photos require the saving service and are not put into the older format.
+A browser does not send a fragment in its initial request for the page. For a short link, the app then sends the ID to the Worker to retrieve the saved card. For an older link, it reads the words directly from the fragment.
+
+Unchanged stock photos come with the app and need no entries in a card's `photos` list. Uploading a picture or changing a stock picture's shape creates an entry in that list. Those entries need the saving service and are not put into the older link format.
 
 ## Validate the card
 

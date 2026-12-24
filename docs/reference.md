@@ -20,6 +20,7 @@ Every code chapter shows short excerpts beside its explanations. Complete source
 | `web/simple-scene.js` | Draws the separate flat illustration | [Simpler scene](fallback.md) |
 | `web/app.js` | Connects the editor, messages, and buttons | [Page](page.md) |
 | `web/card-codec.js` | Checks values and writes or reads a card link | [Sharing](sharing.md) |
+| `web/stock-photos.js` | Supplies three stock photos and their credits; chooses each present's photo | [Stock photo functions](photos.md#choose-the-photo-for-a-present) |
 | `web/photo-data.js` | Packs, reads, and validates the small photos | [Photo data](photos.md#make-the-small-copy) |
 | `web/photos.js` | Crops photos, makes previews, and draws their shapes | [Photo views](photos.md#turn-the-photo-into-a-shape) |
 | `web/card-service.js` | Saves and loads complete cards through the service | [Short links](photos.md#save-the-card-under-a-short-id) |
@@ -171,7 +172,7 @@ Files under `build/` are local preparation and test outputs. The site does not p
 
 `docs/_smalldocs.yml` selects pages and navigation. `docs/assets/guide.css` adjusts Folio's colours and layout. The [build chapter](build.md) includes their source and downloads.
 
-`README.md` explains how to start. `AGENTS.md` records instructions for coding agents. `LICENSE` covers the project's own code, and `web/COPYING.txt` carries Blood's MIT notice for the compiled program and shader helpers.
+`README.md` explains how to start. `AGENTS.md` records instructions for coding agents. `LICENSE` covers the project's own code, and `web/COPYING.txt` carries Blood's MIT notice for the compiled program and shader helpers. It also carries the stock-photo credits and their Unsplash License link.
 
 Blood is copyright 2026 Anomaly. The guide uses [Smalldocs](https://docs.smallish.dev/) with a local copy of the [Folio theme](https://github.com/rahuldave/smalldocs-folio). Its writing follows [nossaifd](https://github.com/rahuldave/nossaifd), including credit to Rosalind Reid for advice about explanations and document structure.
 
@@ -258,7 +259,7 @@ Lock {
 ```json
 {
   "name": "christmas2026",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "type": "module",
   "scripts": {

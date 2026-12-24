@@ -259,13 +259,14 @@ function formCard() {
 }
 function updatePhotoEditor(i) {
   const box = form.querySelector(`[data-photo-editor="${i}"]`), photo = draftPhotos[i];
+  const shown = giftPhoto(draftPhotos, i);
   const canvas = box.querySelector('canvas'), select = box.querySelector('select');
-  canvas.hidden = !photo; select.disabled = !photo;
+  canvas.hidden = false; select.disabled = false;
   box.querySelector('button').disabled = !photo;
   box.querySelector('input').value = '';
-  box.querySelector('[data-photo-status]').textContent = photo ? '128 × 128 pixels, four gray shades, 4 KiB.' : 'Optional. Your original stays on your device.';
-  select.value = photo?.shape || 'relief';
-  if (photo) paintPhoto(canvas, photo);
+  box.querySelector('[data-photo-status]').textContent = photo ? '128 × 128 pixels, four gray shades, 4 KiB.' : 'Stock photo shown. Choose your own photo to replace it.';
+  select.value = shown.shape;
+  paintPhoto(canvas, shown);
 }
 ```
 <!-- END SNIPPET: web/app.js -->
@@ -393,7 +394,12 @@ function openGift(i, opener = renderer?.canvas) {
   action(5 + i);
   $('gift-title').textContent = giftNames[i];
   $('gift-message').textContent = core.card[giftFields[i]] || 'A little love, just for you.';
-  photoView.setPhoto(core.card.photos?.[i] || null);
+  const photo = giftPhoto(core.card.photos, i);
+  const credit = STOCK_PHOTOS.find(stock => stock.data === photo.data);
+  photoView.setPhoto(photo);
+  $('gift-photo-credit').hidden = !credit;
+  if (credit) { $('gift-photo-source').textContent = credit.artist + ' on Unsplash'; $('gift-photo-source').href = credit.url; }
+  $('gift-photo').querySelector('canvas').setAttribute('aria-label', credit ? credit.title + '. Drag sideways or use Turn to view it.' : 'Your gift photo. Drag sideways or use Turn to view it.');
   showDialog('gift-dialog', opener);
 }
 ```
@@ -411,6 +417,7 @@ The dialog already exists in the HTML:
     <h2 id="gift-title">A memory</h2><p id="gift-message"></p>
     <section id="gift-photo" class="gift-photo" hidden aria-label="Photo inside this present">
       <canvas width="384" height="320" role="img" aria-label="The gift photo in a shape you can turn. Drag sideways, or use the Turn slider."></canvas>
+      <p id="gift-photo-credit" class="photo-credit" hidden>Stock photo by <a id="gift-photo-source" target="_blank" rel="noopener noreferrer"></a></p>
       <div class="photo-view-controls"><label>Shape<select aria-label="View photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><label>Turn<input type="range" min="-180" max="180" value="-14" aria-label="Turn the gift photo"></label></div>
     </section>
     <button type="button" class="button button-paper" data-close="gift-dialog">Back to the globe</button>
@@ -507,9 +514,9 @@ function currentRequest(pending) { return pending?.request === cardRequest && !s
 
 `currentRequest` compares the number with `cardRequest` and checks that the page is still active. An outdated error returns `null` instead of showing feedback for an old card. `prepareURL` disables Share during the active save. Its `finally` block enables the button only if `activeShare === operation`. An older request cannot unlock a newer save.
 
-**Share this card** calls `prepareURL` with its `hosted` option. It sends the complete card to the saving service and gets a short link. If saving fails, a card without photos can use the older URL format. A card with photos instead keeps its draft and shows the service error.
+**Share this card** calls `prepareURL` with its `hosted` option. It sends the complete card to the saving service and gets a short link. If saving fails, a card with no entries in its `photos` list can use the older URL format. Otherwise, the app keeps the draft and shows the service error.
 
-Preview does not use `hosted`. A photo card stays in the page, and its address has no saved-card fragment. Reloading before sharing loses that draft. A preview without photos can write the older link directly.
+Preview does not use `hosted`. A card with `photos` entries stays in the page, and its address has no saved-card fragment. Reloading before sharing loses that draft. If the card has no `photos` entries, preview can write the older link directly. The stock pictures still appear because they come with the app.
 
 The share listener checks the result before changing the address or opening its dialog:
 
@@ -608,12 +615,16 @@ The HTML offers a small fixed choice:
       try {
         const photo = await readPhoto(file);
         if (revision !== photoRevisions[i] || !$('editor-dialog').open) return;
-        draftPhotos[i] = photo; editorRevision++; updatePhotoEditor(i); $('editor-error').textContent = '';
+        draftPhotos[i] = { ...photo, shape: box.querySelector('select').value };
+        editorRevision++; updatePhotoEditor(i); $('editor-error').textContent = '';
       } catch (error) {
         if (revision === photoRevisions[i]) { $('editor-error').textContent = error.message; updatePhotoEditor(i); }
       } finally { if (revision === photoRevisions[i]) pendingPhotos.delete(i); }
     });
-    listen(box.querySelector('select'), 'change', event => { if (draftPhotos[i]) { draftPhotos[i].shape = event.target.value; editorRevision++; } });
+    listen(box.querySelector('select'), 'change', event => {
+      draftPhotos[i] = { data: giftPhoto(draftPhotos, i).data, shape: event.target.value };
+      editorRevision++; updatePhotoEditor(i);
+    });
     listen(box.querySelector('button'), 'click', () => { photoRevisions[i]++; pendingPhotos.delete(i); draftPhotos[i] = null; editorRevision++; updatePhotoEditor(i); });
   }
   listen($('preview-music'), 'click', () => playMusic(Number(form.elements.music.value)));
@@ -811,6 +822,7 @@ import { makePicture } from './picture.js?v=1.2.0';
 import { TUNES, createMusicPlayer } from './music.js?v=1.2.0';
 import { readPhoto, paintPhoto, createPhotoView } from './photos.js?v=1.2.0';
 import { saveCard, loadCard } from './card-service.js?v=1.2.0';
+import { giftPhoto, STOCK_PHOTOS } from './stock-photos.js?v=1.2.1';
 
 const $ = id => document.getElementById(id);
 const form = $('editor-form');
@@ -886,13 +898,14 @@ function formCard() {
 }
 function updatePhotoEditor(i) {
   const box = form.querySelector(`[data-photo-editor="${i}"]`), photo = draftPhotos[i];
+  const shown = giftPhoto(draftPhotos, i);
   const canvas = box.querySelector('canvas'), select = box.querySelector('select');
-  canvas.hidden = !photo; select.disabled = !photo;
+  canvas.hidden = false; select.disabled = false;
   box.querySelector('button').disabled = !photo;
   box.querySelector('input').value = '';
-  box.querySelector('[data-photo-status]').textContent = photo ? '128 × 128 pixels, four gray shades, 4 KiB.' : 'Optional. Your original stays on your device.';
-  select.value = photo?.shape || 'relief';
-  if (photo) paintPhoto(canvas, photo);
+  box.querySelector('[data-photo-status]').textContent = photo ? '128 × 128 pixels, four gray shades, 4 KiB.' : 'Stock photo shown. Choose your own photo to replace it.';
+  select.value = shown.shape;
+  paintPhoto(canvas, shown);
 }
 function updateMusic() {
   if (!core || stopped) return;
@@ -952,7 +965,12 @@ function openGift(i, opener = renderer?.canvas) {
   action(5 + i);
   $('gift-title').textContent = giftNames[i];
   $('gift-message').textContent = core.card[giftFields[i]] || 'A little love, just for you.';
-  photoView.setPhoto(core.card.photos?.[i] || null);
+  const photo = giftPhoto(core.card.photos, i);
+  const credit = STOCK_PHOTOS.find(stock => stock.data === photo.data);
+  photoView.setPhoto(photo);
+  $('gift-photo-credit').hidden = !credit;
+  if (credit) { $('gift-photo-source').textContent = credit.artist + ' on Unsplash'; $('gift-photo-source').href = credit.url; }
+  $('gift-photo').querySelector('canvas').setAttribute('aria-label', credit ? credit.title + '. Drag sideways or use Turn to view it.' : 'Your gift photo. Drag sideways or use Turn to view it.');
   showDialog('gift-dialog', opener);
 }
 function bindCanvas() {
@@ -1113,12 +1131,16 @@ async function start() {
       try {
         const photo = await readPhoto(file);
         if (revision !== photoRevisions[i] || !$('editor-dialog').open) return;
-        draftPhotos[i] = photo; editorRevision++; updatePhotoEditor(i); $('editor-error').textContent = '';
+        draftPhotos[i] = { ...photo, shape: box.querySelector('select').value };
+        editorRevision++; updatePhotoEditor(i); $('editor-error').textContent = '';
       } catch (error) {
         if (revision === photoRevisions[i]) { $('editor-error').textContent = error.message; updatePhotoEditor(i); }
       } finally { if (revision === photoRevisions[i]) pendingPhotos.delete(i); }
     });
-    listen(box.querySelector('select'), 'change', event => { if (draftPhotos[i]) { draftPhotos[i].shape = event.target.value; editorRevision++; } });
+    listen(box.querySelector('select'), 'change', event => {
+      draftPhotos[i] = { data: giftPhoto(draftPhotos, i).data, shape: event.target.value };
+      editorRevision++; updatePhotoEditor(i);
+    });
     listen(box.querySelector('button'), 'click', () => { photoRevisions[i]++; pendingPhotos.delete(i); draftPhotos[i] = null; editorRevision++; updatePhotoEditor(i); });
   }
   listen($('preview-music'), 'click', () => playMusic(Number(form.elements.music.value)));
@@ -1267,8 +1289,8 @@ start().catch(error => {
   <meta property="og:image" content="https://rahuldave.com/christmas2026/preview.png">
   <title>A little Christmas · 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=1.2.0">
-  <script type="module" src="app.js?v=1.2.0"></script>
+  <link rel="stylesheet" href="style.css?v=1.2.1">
+  <script type="module" src="app.js?v=1.2.1"></script>
 </head>
 <body>
   <button type="button" class="skip-link" id="skip-card">Skip to the Christmas card</button>
@@ -1352,21 +1374,21 @@ start().catch(error => {
             <div class="photo-editor" data-photo-editor="0">
               <label>Photo for the memory<input type="file" accept="image/*" aria-label="Photo for the memory"></label>
               <canvas width="128" height="128" hidden role="img" aria-label="The memory photo after resizing to 128 by 128 pixels"></canvas>
-              <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Memory photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Remove photo</button></div>
+              <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Memory photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Use stock photo</button></div>
               <small data-photo-status aria-live="polite">Optional. Your original stays on your device.</small>
             </div>
             <label><span class="field-title"><span class="field-dot gold-dot"></span>A thank-you</span><textarea name="thanks" rows="2" maxlength="480" placeholder="Something you are grateful for..." aria-label="A thank-you" aria-describedby="thanks-count"></textarea><small id="thanks-count" class="count" data-count="thanks">0 / 240</small></label>
             <div class="photo-editor" data-photo-editor="1">
               <label>Photo for the thank-you<input type="file" accept="image/*" aria-label="Photo for the thank-you"></label>
               <canvas width="128" height="128" hidden role="img" aria-label="The thank-you photo after resizing to 128 by 128 pixels"></canvas>
-              <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Thank-you photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Remove photo</button></div>
+              <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Thank-you photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Use stock photo</button></div>
               <small data-photo-status aria-live="polite">Optional. Your original stays on your device.</small>
             </div>
             <label><span class="field-title"><span class="field-dot green-dot"></span>A wish</span><textarea name="wish" rows="2" maxlength="480" placeholder="A hope for their next year..." aria-label="A wish" aria-describedby="wish-count"></textarea><small id="wish-count" class="count" data-count="wish">0 / 240</small></label>
             <div class="photo-editor" data-photo-editor="2">
               <label>Photo for the wish<input type="file" accept="image/*" aria-label="Photo for the wish"></label>
               <canvas width="128" height="128" hidden role="img" aria-label="The wish photo after resizing to 128 by 128 pixels"></canvas>
-              <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Wish photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Remove photo</button></div>
+              <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Wish photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Use stock photo</button></div>
               <small data-photo-status aria-live="polite">Optional. Your original stays on your device.</small>
             </div>
             <p class="photo-note">Photos become square 128 × 128 pictures in four gray shades. Check the crop above. They upload only when you press Share this card. Share before closing the page to keep them.</p>
@@ -1402,6 +1424,7 @@ start().catch(error => {
     <h2 id="gift-title">A memory</h2><p id="gift-message"></p>
     <section id="gift-photo" class="gift-photo" hidden aria-label="Photo inside this present">
       <canvas width="384" height="320" role="img" aria-label="The gift photo in a shape you can turn. Drag sideways, or use the Turn slider."></canvas>
+      <p id="gift-photo-credit" class="photo-credit" hidden>Stock photo by <a id="gift-photo-source" target="_blank" rel="noopener noreferrer"></a></p>
       <div class="photo-view-controls"><label>Shape<select aria-label="View photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><label>Turn<input type="range" min="-180" max="180" value="-14" aria-label="Turn the gift photo"></label></div>
     </section>
     <button type="button" class="button button-paper" data-close="gift-dialog">Back to the globe</button>
@@ -1607,6 +1630,8 @@ input[type='range'] { width: 100%; margin: 18px 0 8px; accent-color: #58705b; cu
 .photo-view-controls input { width:100%; accent-color:#326446; min-height:32px; }
 [hidden] { display:none !important; }
 @media (max-width:440px) { .gift-photo canvas { height:250px; } .photo-editor-actions button { width:100%; } }
+.photo-credit { font-size:.75rem; line-height:1.5; margin:.7rem 0; color:#53624e; }
+.photo-credit a { color:inherit; text-decoration:underline; text-underline-offset:.15em; }
 ```
 <!-- END SOURCE: web/style.css -->
 

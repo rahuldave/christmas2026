@@ -2,13 +2,109 @@
 title: Put a small photo inside a present
 ---
 
-Each present can hold a photo as well as a message. The editor crops the photo to a square, resizes it to 128 by 128 pixels, and keeps four gray shades. The original photo stays on the sender's device.
+Each present starts with a stock photo, so you can try turning the pictures before making your own card. The memory shows a winter cabin, the thank-you shows hot chocolate, and the wish shows a snowy Christmas tree.
+
+You can replace each stock photo with your own. The editor crops your photo to a square, resizes it to 128 by 128 pixels, and keeps four gray shades. Your original photo stays on your device.
 
 Use **Edit this card**, choose a photo below a present's message, and check its small preview. Choose a shape, then press **Preview my card**. Open the present to turn the photo. Press **Share this card** to save the card and get its short link.
 
-Preview does not upload the photo. A card with photos stays in the current page until **Share this card** saves it. Reloading before sharing loses that draft. Wait for the short link before closing the page. The saved link restores the complete card, including its photos and music choice.
+Preview does not upload photos. Uploaded pictures and stock pictures with changed shapes stay in the current page as draft choices until **Share this card** saves them. Reloading before sharing loses those choices. Wait for the short link before closing the page. The saved link restores the complete card, including its photos and music choice. Unchanged stock pictures come with the app and need no photo data in the card.
+
+## Choose the photo for a present
+
+### `giftPhoto` chooses a personal photo or the stock photo
+
+`web/stock-photos.js` holds the three small stock photos and their credits. `giftPhoto` chooses the picture for one present:
+
+<!-- SNIPPET: web/stock-photos.js -->
+```javascript
+export function giftPhoto(photos, index) {
+  return photos?.[index] || STOCK_PHOTOS[index];
+}
+```
+<!-- END SNIPPET: web/stock-photos.js -->
+
+`index` is 0, 1, or 2. If that slot has a personal photo, the function returns it. If the slot is empty, it returns the matching stock photo. The default card therefore shows all three pictures without an upload.
+
+The stock photos are bundled with the app. A recipient does not need to contact Unsplash to see them. The original photographs and credits are:
+
+| Present | Photograph | Photographer |
+|---|---|---|
+| A memory | [Winter cabin](https://unsplash.com/photos/NAXCAsn7Ds0) | Lucas Larsson |
+| A thank-you | [Hot chocolate](https://unsplash.com/photos/24GYjEtcgY0) | Nataliya Melnychuk |
+| A wish | [Snowy Christmas tree](https://unsplash.com/photos/cWFcMmhnRFo) | Steven Cordes |
+
+The small copies use the [Unsplash License](https://unsplash.com/license). The app also shows a photographer link below each stock photo. `web/COPYING.txt` keeps the credits with the published files.
+
+### `openGift` shows the picture and its credit
+
+The present-opening function in `web/app.js` chooses the photo before opening the dialog:
+
+<!-- SNIPPET: web/app.js -->
+```javascript
+  const photo = giftPhoto(core.card.photos, i);
+  const credit = STOCK_PHOTOS.find(stock => stock.data === photo.data);
+  photoView.setPhoto(photo);
+  $('gift-photo-credit').hidden = !credit;
+  if (credit) { $('gift-photo-source').textContent = credit.artist + ' on Unsplash'; $('gift-photo-source').href = credit.url; }
+```
+<!-- END SNIPPET: web/app.js -->
+
+The data comparison identifies a stock picture even when its shape has changed. `setPhoto` draws the selected image. Only the bundled stock pictures use these credits.
+
+### `updatePhotoEditor` previews the picture you will use
+
+The editor uses the same choice as the opened present:
+
+<!-- SNIPPET: web/app.js -->
+```javascript
+function updatePhotoEditor(i) {
+  const box = form.querySelector(`[data-photo-editor="${i}"]`), photo = draftPhotos[i];
+  const shown = giftPhoto(draftPhotos, i);
+  const canvas = box.querySelector('canvas'), select = box.querySelector('select');
+  canvas.hidden = false; select.disabled = false;
+  box.querySelector('button').disabled = !photo;
+  box.querySelector('input').value = '';
+  box.querySelector('[data-photo-status]').textContent = photo ? '128 × 128 pixels, four gray shades, 4 KiB.' : 'Stock photo shown. Choose your own photo to replace it.';
+  select.value = shown.shape;
+  paintPhoto(canvas, shown);
+}
+```
+<!-- END SNIPPET: web/app.js -->
+
+`paintPhoto` draws the small square preview. The shape control works for either kind of image. **Use stock photo** clears the draft's photo for that present and restores its default stock picture and shape.
+
+The shape-change listener copies the chosen picture and its new shape into the draft:
+
+<!-- SNIPPET: web/app.js -->
+```javascript
+    listen(box.querySelector('select'), 'change', event => {
+      draftPhotos[i] = { data: giftPhoto(draftPhotos, i).data, shape: event.target.value };
+      editorRevision++; updatePhotoEditor(i);
+    });
+```
+<!-- END SNIPPET: web/app.js -->
+
+Changing a stock picture's shape in the editor puts that picture and shape in the draft. **Share this card** saves them with the card. Keeping the stock choice unchanged needs no photo bytes in the saved card. In both cases, recipients see the picture you chose.
 
 ## Make the small copy
+
+### Keep the latest shape when a photo finishes loading
+
+Reading a photo takes time. You can choose a shape while the image is still loading. The code reads the current shape when it puts the finished image into the draft:
+
+<!-- SNIPPET: web/app.js -->
+```javascript
+        const photo = await readPhoto(file);
+        if (revision !== photoRevisions[i] || !$('editor-dialog').open) return;
+        draftPhotos[i] = { ...photo, shape: box.querySelector('select').value };
+        editorRevision++; updatePhotoEditor(i); $('editor-error').textContent = '';
+```
+<!-- END SNIPPET: web/app.js -->
+
+Each file choice has a revision number. The check rejects an old result after you choose another file or reset the card. It also rejects a result if the editor is closed. Reading the shape selector after `readPhoto` finishes preserves a shape choice made during loading.
+
+### `readPhoto` crops and converts the image
 
 `web/photos.js` draws the centre square of the photo into a smaller canvas. A canvas is a drawing area in the browser:
 
@@ -82,7 +178,7 @@ The bubble wraps the same pixels around a sphere:
 ```
 <!-- END SNIPPET: web/photos.js -->
 
-`a` goes around the sphere, `b` goes from top to bottom, and `r` is its radius. The swirl uses a winding strip instead. Every shape uses the same saved photo, so changing the shape adds no image data.
+`a` goes around the sphere, `b` goes from top to bottom, and `r` is its radius. The swirl uses a winding strip instead. Every shape uses the same photo data. If a photo is already in the card's `photos` list, changing its shape adds no image data.
 
 The drawing step sorts the transformed points by depth before painting them:
 
@@ -245,6 +341,10 @@ The bucket stays private. Do not turn on its public development address. The rep
 Run `node --test tests/photos.test.mjs tests/worker.test.mjs` for format and server tests. Run `node tools/test-photos.mjs` for the sender and recipient flow in Chromium, Firefox, and WebKit. Those tests use local R2 storage and a real local Worker runtime, then close their servers.
 
 ## Read the complete files
+
+### web/stock-photos.js
+
+[Download web/stock-photos.js](source/web/stock-photos.js.txt). The file contains the packed pictures, their credits, and `giftPhoto`.
 
 ### web/photo-data.js
 

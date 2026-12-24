@@ -11,8 +11,8 @@
   <meta property="og:image" content="https://rahuldave.com/christmas2026/preview.png">
   <title>A little Christmas · 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=1.2.0">
-  <script type="module" src="app.js?v=1.2.0"></script>
+  <link rel="stylesheet" href="style.css?v=1.2.1">
+  <script type="module" src="app.js?v=1.2.1"></script>
 </head>
 <body>
   <button type="button" class="skip-link" id="skip-card">Skip to the Christmas card</button>
@@ -96,21 +96,21 @@
             <div class="photo-editor" data-photo-editor="0">
               <label>Photo for the memory<input type="file" accept="image/*" aria-label="Photo for the memory"></label>
               <canvas width="128" height="128" hidden role="img" aria-label="The memory photo after resizing to 128 by 128 pixels"></canvas>
-              <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Memory photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Remove photo</button></div>
+              <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Memory photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Use stock photo</button></div>
               <small data-photo-status aria-live="polite">Optional. Your original stays on your device.</small>
             </div>
             <label><span class="field-title"><span class="field-dot gold-dot"></span>A thank-you</span><textarea name="thanks" rows="2" maxlength="480" placeholder="Something you are grateful for..." aria-label="A thank-you" aria-describedby="thanks-count"></textarea><small id="thanks-count" class="count" data-count="thanks">0 / 240</small></label>
             <div class="photo-editor" data-photo-editor="1">
               <label>Photo for the thank-you<input type="file" accept="image/*" aria-label="Photo for the thank-you"></label>
               <canvas width="128" height="128" hidden role="img" aria-label="The thank-you photo after resizing to 128 by 128 pixels"></canvas>
-              <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Thank-you photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Remove photo</button></div>
+              <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Thank-you photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Use stock photo</button></div>
               <small data-photo-status aria-live="polite">Optional. Your original stays on your device.</small>
             </div>
             <label><span class="field-title"><span class="field-dot green-dot"></span>A wish</span><textarea name="wish" rows="2" maxlength="480" placeholder="A hope for their next year..." aria-label="A wish" aria-describedby="wish-count"></textarea><small id="wish-count" class="count" data-count="wish">0 / 240</small></label>
             <div class="photo-editor" data-photo-editor="2">
               <label>Photo for the wish<input type="file" accept="image/*" aria-label="Photo for the wish"></label>
               <canvas width="128" height="128" hidden role="img" aria-label="The wish photo after resizing to 128 by 128 pixels"></canvas>
-              <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Wish photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Remove photo</button></div>
+              <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Wish photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Use stock photo</button></div>
               <small data-photo-status aria-live="polite">Optional. Your original stays on your device.</small>
             </div>
             <p class="photo-note">Photos become square 128 × 128 pictures in four gray shades. Check the crop above. They upload only when you press Share this card. Share before closing the page to keep them.</p>
@@ -146,6 +146,7 @@
     <h2 id="gift-title">A memory</h2><p id="gift-message"></p>
     <section id="gift-photo" class="gift-photo" hidden aria-label="Photo inside this present">
       <canvas width="384" height="320" role="img" aria-label="The gift photo in a shape you can turn. Drag sideways, or use the Turn slider."></canvas>
+      <p id="gift-photo-credit" class="photo-credit" hidden>Stock photo by <a id="gift-photo-source" target="_blank" rel="noopener noreferrer"></a></p>
       <div class="photo-view-controls"><label>Shape<select aria-label="View photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><label>Turn<input type="range" min="-180" max="180" value="-14" aria-label="Turn the gift photo"></label></div>
     </section>
     <button type="button" class="button button-paper" data-close="gift-dialog">Back to the globe</button>
