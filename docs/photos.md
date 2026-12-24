@@ -547,7 +547,7 @@ export async function saveCard(value, { signal } = {}) {
   const card = validateCard(value);
   const result = await requestJSON('cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(card) }, signal);
   if (!CARD_ID.test(result.id)) throw Error('The card service returned an invalid link.');
-  const url = new URL(location.href); url.search = '?v=3'; url.hash = 'c=' + result.id;
+  const url = new URL(location.href); url.search = '?v=4'; url.hash = 'c=' + result.id;
   return url.href;
 }
 ```
@@ -587,9 +587,9 @@ The Worker chooses a random ID and uses it in the file's name:
 ```
 <!-- END SNIPPET: worker/index.js -->
 
-The file holds a format version, a date, and the complete card. The ID is 22 characters long. The link looks like `https://rahuldave.com/christmas2026/?v=3#c=...`, with that ID after `#c=`. It stays below 100 characters on the published site.
+The file holds a format version, a date, and the complete card. The ID is 22 characters long. The link looks like `https://rahuldave.com/christmas2026/?v=4#c=...`, with that ID after `#c=`. It stays below 100 characters on the published site.
 
-The `v=3` query gives the page a separate URL for caching. It does not change the card ID after `#c=`.
+The `v=4` query gives the page a separate URL for caching. It does not change the card ID after `#c=`.
 
 `loadCard` reads the ID and asks for the matching record:
 
@@ -779,7 +779,7 @@ export function validatePhotos(value) {
 
 <!-- SOURCE: web/photos.js -->
 ```javascript
-import { fitPhoto, packGrayPhoto, unpackPhoto } from './photo-data.js?v=1.2.3';
+import { fitPhoto, packGrayPhoto, unpackPhoto } from './photo-data.js?v=1.2.4';
 
 export async function readPhoto(file) {
   if (file.size > 20 * 1024 * 1024) throw Error('Choose a photo smaller than 20 MB.');
@@ -920,7 +920,7 @@ export function createPhotoView(root) {
 
 <!-- SOURCE: web/card-service.js -->
 ```javascript
-import { validateCard, MAX_SAVED_CARD_BYTES } from './card-codec.js?v=1.2.3';
+import { validateCard, MAX_SAVED_CARD_BYTES } from './card-codec.js?v=1.2.4';
 
 export const SERVICE_URL = 'https://christmas2026.before-the-war-worker.workers.dev/';
 export const CARD_ID = /^[A-Za-z0-9_-]{22}$/;
@@ -967,7 +967,7 @@ export async function saveCard(value, { signal } = {}) {
   const card = validateCard(value);
   const result = await requestJSON('cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(card) }, signal);
   if (!CARD_ID.test(result.id)) throw Error('The card service returned an invalid link.');
-  const url = new URL(location.href); url.search = '?v=3'; url.hash = 'c=' + result.id;
+  const url = new URL(location.href); url.search = '?v=4'; url.hash = 'c=' + result.id;
   return url.href;
 }
 

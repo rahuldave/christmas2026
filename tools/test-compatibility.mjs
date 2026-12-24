@@ -101,8 +101,11 @@ async function compareScenes(page, base) {
 async function musicChecks(page, name, base) {
   check((await page.evaluate(() => christmasApp.snapshot().music)).state === 'not-started', name + ' waits for the recipient before starting audio');
   await page.bringToFront();
+  check(await page.locator('#music-controls').isVisible() && await page.locator('select:visible').count() === 0,
+    name + ' presents one attached tune with a discreet play control, not a home chooser');
   await page.getByRole('button', { name: 'Edit this card' }).click();
   await page.getByLabel('Christmas music').selectOption('2');
+  check(await page.locator('#midi-download').getAttribute('href') === 'music/silent-night.mid', name + ' editor MIDI download follows the draft tune');
   await page.getByRole('button', { name: 'Preview music', exact: true }).click();
   try {
     await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2 && christmasApp.snapshot().music.state === 'running',
@@ -161,6 +164,13 @@ async function musicChecks(page, name, base) {
     await page.waitForFunction(() => christmasApp.snapshot().music.playing === 0, null, { polling: 50, timeout: 15000 });
     check(true, 'The short MIDI excerpt stops by itself');
   }
+  await page.getByRole('button', { name: 'Edit this card' }).click();
+  await page.getByLabel('Christmas music').selectOption('0');
+  check(await page.locator('#preview-music').isDisabled() && await page.locator('#midi-download').isHidden(), name + ' No music disables preview and hides the editor download');
+  await page.getByRole('button', { name: 'Preview my card' }).click();
+  await page.locator('#editor-dialog').waitFor({ state: 'hidden' });
+  check(await page.locator('#music-controls').isHidden() && (await page.evaluate(() => christmasApp.snapshot().music)).playing === 0,
+    name + ' an explicitly quiet card keeps its home page silent');
 }
 try {
   const base = remote >= 0 ? process.argv[remote + 1] : (site = await startServer(join(root, process.argv.includes('--web') ? 'web' : '_site'))).url;

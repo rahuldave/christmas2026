@@ -1,4 +1,4 @@
-import { validatePhotos } from './photo-data.js?v=1.2.3';
+import { validatePhotos } from './photo-data.js?v=1.2.4';
 
 export const MAX_CARD_BYTES = 8192;
 export const MAX_SAVED_CARD_BYTES = 1179648;

@@ -30,6 +30,22 @@ run('npm', ['test'], root);
 
 `BLOOD_NO_VERDICT_CACHE=1` prevents Blood from reusing an earlier pass result. `--engine native` runs the tests as programs for the build computer. Verification then checks and lints Blood, builds and runs shader preparation, compiles Wasm, and runs the JavaScript tests.
 
+The default-card test checks the attached song:
+
+<!-- SNIPPET: model_tests.blood -->
+```blood
+test "default card is valid" {
+    let c = default_card()
+    assert valid_card(c)
+    assert c.lights
+    assert c.palette == 0
+    assert c.music == 1
+}
+```
+<!-- END SNIPPET: model_tests.blood -->
+
+`music == 1` means Jingle Bells is attached. It does not mean the player is running; browser tests check that separately.
+
 A Blood test states an input and checks the expected result. Here is a small test from `model_tests.blood`:
 
 <!-- SNIPPET: model_tests.blood -->
@@ -280,7 +296,7 @@ The browser tests then share a landscape, portrait, and square together. A black
 ```javascript
       assert.deepEqual(expected.photos.map(({ width, height }) => [width, height]), [[512, 384], [384, 512], [512, 512]]);
       assert.deepEqual(await page.evaluate(async photos => {
-        const { unpackPhoto } = await import('./photo-data.js?v=1.2.3');
+        const { unpackPhoto } = await import('./photo-data.js?v=1.2.4');
         return photos.map(photo => { const pixels = unpackPhoto(photo); return [pixels[0], pixels[photo.width - 1]]; });
       }, expected.photos), [[0, 255], [0, 255], [0, 255]]);
 ```
@@ -299,7 +315,19 @@ Preview must create no stored card. After sharing, a fresh recipient reads the c
 ```
 <!-- END SNIPPET: tools/test-photos.mjs -->
 
-The recipient starts with closed presents and music stopped. The suite also turns each shape, restores a stock photo, resets to a fresh card, and reloads a saved card.
+Before opening presents, the photo suite also checks the finished card's music control:
+
+<!-- SNIPPET: tools/test-photos.mjs -->
+```javascript
+      assert.equal((await page.evaluate(() => christmasApp.snapshot().card)).music, 1);
+      assert.equal((await page.evaluate(() => christmasApp.snapshot().music)).playing, 0);
+      assert.equal(await page.getByRole('button', { name: 'Play Jingle Bells', exact: true }).isVisible(), true);
+      assert.equal(await page.locator('select:visible').count(), 0, 'The home page is a finished card, with no song chooser.');
+      assert.equal(await page.locator('#music-controls a').count(), 0);
+```
+<!-- END SNIPPET: tools/test-photos.mjs -->
+
+Jingle Bells must be attached while playback is stopped. The card's playback area must show one **Play music** button, without a selector or download link. The recipient likewise starts with closed presents and music stopped. The suite also turns each photo shape, restores a stock photo, resets to a fresh card, and reloads a saved card.
 
 The framing check uses the app's real photo styles on a phone, a short phone, and a desktop. It draws a maximum-size square in each shape at seven angles, including both edge-on views:
 
@@ -418,6 +446,26 @@ The layout tests check text wrapping in isolation. The browser suite separately 
 `MThd` is the MIDI header. The pitch sequence must match the score, and the total duration must match its beat lengths and tempo. The tune table must point to that file.
 
 Further checks require continuous timing and reject damaged headers, oversized input, missing note endings, and unfinished tracks. The tests read and check the generated MIDI bytes.
+
+A playback test holds a file request, stops the tune, then lets the failed response arrive:
+
+<!-- SNIPPET: tests/music.test.mjs -->
+```javascript
+    const playing = canceled.play(1);
+    canceled.stop();
+    release({ ok: false });
+    await assert.doesNotReject(playing);
+    assert.equal(canceled.snapshot().playing, 0);
+    assert.equal(canceled.snapshot().loading, false);
+    globalThis.fetch = async () => ({ ok: false });
+    const current = createMusicPlayer();
+    try { await assert.rejects(current.play(1), /could not load/); }
+    finally { await current.close(); }
+```
+<!-- END SNIPPET: tests/music.test.mjs -->
+
+The stopped attempt must finish without reporting an error. A failure from the current attempt must still reject with a useful message. The test uses a small replacement for the audio context, the browser object that manages sound. The test produces no sound.
+
 
 ## Drive the website in browser engines
 
@@ -659,7 +707,23 @@ A channel is one pixel's red, green, blue, or opacity value, from 0 to 255. The 
 
 These limits permit small differences in numerical calculations between graphics implementations. They do not promise identical output on every device.
 
-Music tests click Preview and Play, then Stop. They check saved choices, fresh silent recipients, MIDI downloads, and automatic stopping. The sound calculation is also checked without speakers:
+
+Music checks begin with the attached tune stopped and one small playback control on the card. Changing the editor draft must update its MIDI download:
+
+<!-- SNIPPET: tools/test-compatibility.mjs -->
+```javascript
+  check((await page.evaluate(() => christmasApp.snapshot().music)).state === 'not-started', name + ' waits for the recipient before starting audio');
+  await page.bringToFront();
+  check(await page.locator('#music-controls').isVisible() && await page.locator('select:visible').count() === 0,
+    name + ' presents one attached tune with a discreet play control, not a home chooser');
+  await page.getByRole('button', { name: 'Edit this card' }).click();
+  await page.getByLabel('Christmas music').selectOption('2');
+  check(await page.locator('#midi-download').getAttribute('href') === 'music/silent-night.mid', name + ' editor MIDI download follows the draft tune');
+  await page.getByRole('button', { name: 'Preview music', exact: true }).click();
+```
+<!-- END SNIPPET: tools/test-compatibility.mjs -->
+
+After applying Silent Night, the card's playback button must play and stop that attached tune:
 
 <!-- SNIPPET: tools/test-compatibility.mjs -->
 ```javascript
@@ -667,11 +731,38 @@ Music tests click Preview and Play, then Stop. They check saved choices, fresh s
   await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2, null, { polling: 50 });
   await page.locator('#play-music').click();
   check((await page.evaluate(() => christmasApp.snapshot().music)).playing === 0, name + ' recipient can play and stop the tune');
-  const response = await page.request.get(base + 'music/silent-night.mid');
-  check(response.ok() && (await response.body()).subarray(0, 4).toString() === 'MThd', name + ' offers a real downloadable MIDI file');
-  const rendered = await page.evaluate(async base => {
-    const { TUNES, readMidi, scheduleMidi } = await import(new URL('music.js', base));
-    const results = [];
+```
+<!-- END SNIPPET: tools/test-compatibility.mjs -->
+
+The **No music** case checks both editor and card:
+
+<!-- SNIPPET: tools/test-compatibility.mjs -->
+```javascript
+  await page.getByRole('button', { name: 'Edit this card' }).click();
+  await page.getByLabel('Christmas music').selectOption('0');
+  check(await page.locator('#preview-music').isDisabled() && await page.locator('#midi-download').isHidden(), name + ' No music disables preview and hides the editor download');
+  await page.getByRole('button', { name: 'Preview my card' }).click();
+  await page.locator('#editor-dialog').waitFor({ state: 'hidden' });
+  check(await page.locator('#music-controls').isHidden() && (await page.evaluate(() => christmasApp.snapshot().music)).playing === 0,
+    name + ' an explicitly quiet card keeps its home page silent');
+```
+<!-- END SNIPPET: tools/test-compatibility.mjs -->
+
+Preview must be disabled and the editor download hidden. Applying that choice must hide the card's playback control and leave playback stopped.
+
+The sound calculation is also checked without speakers:
+
+<!-- SNIPPET: tools/test-compatibility.mjs -->
+```javascript
+    for (const tune of TUNES.filter(tune => tune.file)) {
+      const midi = readMidi(await (await fetch(new URL(tune.file, base))).arrayBuffer());
+      const rate = 22050, frames = Math.ceil((midi.duration + 0.3) * rate);
+      const offline = new OfflineAudioContext(1, frames, rate);
+      scheduleMidi(offline, midi, offline.destination, 0);
+      const audio = await offline.startRendering(), samples = audio.getChannelData(0);
+      let energy = 0, peak = 0;
+      for (const sample of samples) { energy += sample * sample; peak = Math.max(peak, Math.abs(sample)); }
+      results.push({ id: tune.id, duration: midi.duration, rms: Math.sqrt(energy / samples.length), peak, rate,
 ```
 <!-- END SNIPPET: tools/test-compatibility.mjs -->
 
@@ -774,7 +865,7 @@ test "default card is valid" {
     assert valid_card(c)
     assert c.lights
     assert c.palette == 0
-    assert c.music == 0
+    assert c.music == 1
 }
 
 test "card text limits count Unicode characters" {
@@ -963,7 +1054,7 @@ test "reset starts a fresh card and keeps the prepared shader" {
         assert reset_card(h, reduced)
         let .Some(s) = std.hot.try_box_take<Scene>(h) else { assert false; return }
         defer { std.hot.box_put<Scene>(h, move s) }
-        assert s.card.recipient == "You" && s.card.music == 0
+        assert s.card.recipient == "You" && s.card.music == 1
         assert s.card.memory == default_card().memory
         assert s.opened == 0 && s.time == 0.0 && s.last == -1.0 && s.shake == 0.0
         assert s.yaw == -0.16 && s.pitch == 0.23 && s.zoom == 1.0
@@ -1239,7 +1330,7 @@ test('picture wrapping keeps combined emoji and accents together', () => {
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readMidi, TUNES } from '../web/music.js';
+import { readMidi, TUNES, createMusicPlayer } from '../web/music.js';
 
 const scores = JSON.parse(readFileSync(new URL('../music/scores.json', import.meta.url)));
 for (const score of scores) {
@@ -1270,6 +1361,36 @@ test('damaged, oversized and unfinished MIDI tracks are refused', () => {
     bytes => { bytes[bytes.length - 2] = 46; },
     bytes => { bytes[bytes.indexOf(144, 22) + 2] = 0; },
   ]) { const bytes = Uint8Array.from(good); mutate(bytes); assert.throws(() => readMidi(bytes)); }
+});
+
+test('canceled tune failures stay silent while current failures are reported', async () => {
+  const originalFetch = globalThis.fetch, originalAudio = globalThis.AudioContext;
+  class Audio {
+    state = 'suspended';
+    resume() { this.state = 'running'; return Promise.resolve(); }
+    suspend() { this.state = 'suspended'; return Promise.resolve(); }
+    close() { this.state = 'closed'; return Promise.resolve(); }
+  }
+  globalThis.AudioContext = Audio;
+  let release;
+  globalThis.fetch = () => new Promise(resolve => { release = resolve; });
+  const canceled = createMusicPlayer();
+  try {
+    const playing = canceled.play(1);
+    canceled.stop();
+    release({ ok: false });
+    await assert.doesNotReject(playing);
+    assert.equal(canceled.snapshot().playing, 0);
+    assert.equal(canceled.snapshot().loading, false);
+    globalThis.fetch = async () => ({ ok: false });
+    const current = createMusicPlayer();
+    try { await assert.rejects(current.play(1), /could not load/); }
+    finally { await current.close(); }
+  } finally {
+    await canceled.close();
+    globalThis.fetch = originalFetch;
+    if (originalAudio === undefined) delete globalThis.AudioContext; else globalThis.AudioContext = originalAudio;
+  }
 });
 ```
 <!-- END SOURCE: tests/music.test.mjs -->
@@ -2015,8 +2136,11 @@ async function compareScenes(page, base) {
 async function musicChecks(page, name, base) {
   check((await page.evaluate(() => christmasApp.snapshot().music)).state === 'not-started', name + ' waits for the recipient before starting audio');
   await page.bringToFront();
+  check(await page.locator('#music-controls').isVisible() && await page.locator('select:visible').count() === 0,
+    name + ' presents one attached tune with a discreet play control, not a home chooser');
   await page.getByRole('button', { name: 'Edit this card' }).click();
   await page.getByLabel('Christmas music').selectOption('2');
+  check(await page.locator('#midi-download').getAttribute('href') === 'music/silent-night.mid', name + ' editor MIDI download follows the draft tune');
   await page.getByRole('button', { name: 'Preview music', exact: true }).click();
   try {
     await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2 && christmasApp.snapshot().music.state === 'running',
@@ -2075,6 +2199,13 @@ async function musicChecks(page, name, base) {
     await page.waitForFunction(() => christmasApp.snapshot().music.playing === 0, null, { polling: 50, timeout: 15000 });
     check(true, 'The short MIDI excerpt stops by itself');
   }
+  await page.getByRole('button', { name: 'Edit this card' }).click();
+  await page.getByLabel('Christmas music').selectOption('0');
+  check(await page.locator('#preview-music').isDisabled() && await page.locator('#midi-download').isHidden(), name + ' No music disables preview and hides the editor download');
+  await page.getByRole('button', { name: 'Preview my card' }).click();
+  await page.locator('#editor-dialog').waitFor({ state: 'hidden' });
+  check(await page.locator('#music-controls').isHidden() && (await page.evaluate(() => christmasApp.snapshot().music)).playing === 0,
+    name + ' an explicitly quiet card keeps its home page silent');
 }
 try {
   const base = remote >= 0 ? process.argv[remote + 1] : (site = await startServer(join(root, process.argv.includes('--web') ? 'web' : '_site'))).url;
@@ -2399,6 +2530,11 @@ try {
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(url + '?view=simple');
       await page.waitForSelector('body[data-ready="true"]');
+      assert.equal((await page.evaluate(() => christmasApp.snapshot().card)).music, 1);
+      assert.equal((await page.evaluate(() => christmasApp.snapshot().music)).playing, 0);
+      assert.equal(await page.getByRole('button', { name: 'Play Jingle Bells', exact: true }).isVisible(), true);
+      assert.equal(await page.locator('select:visible').count(), 0, 'The home page is a finished card, with no song chooser.');
+      assert.equal(await page.locator('#music-controls a').count(), 0);
       for (let i = 0; i < 3; i++) {
         await page.locator(`[data-gift="${i}"]`).click();
         await page.locator('#gift-photo canvas[data-photo-ready="true"]').waitFor();
@@ -2423,8 +2559,8 @@ try {
         }, { width, height }), 'base64'));
       }
       const sizing = await page.evaluate(async () => {
-        const { readPhoto } = await import('./photos.js?v=1.2.3');
-        const { unpackPhoto } = await import('./photo-data.js?v=1.2.3');
+        const { readPhoto } = await import('./photos.js?v=1.2.4');
+        const { unpackPhoto } = await import('./photo-data.js?v=1.2.4');
         const results = [];
         for (const [width, height] of [[1600, 900], [900, 1600], [6000, 1000], [80, 60], [1, 400], [400, 1], [1, 1]]) {
           const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
@@ -2445,8 +2581,8 @@ try {
       ]) {
         await page.setViewportSize(scenario.viewport);
         const framing = await page.evaluate(async width => {
-          const { createPhotoView } = await import('./photos.js?v=1.2.3');
-          const { packGrayPhoto } = await import('./photo-data.js?v=1.2.3');
+          const { createPhotoView } = await import('./photos.js?v=1.2.4');
+          const { packGrayPhoto } = await import('./photo-data.js?v=1.2.4');
           const root = document.createElement('div');
           root.className = 'gift-photo';
           root.style.cssText = 'position:fixed;left:0;top:0;width:' + width + 'px;z-index:-1';
@@ -2518,7 +2654,7 @@ try {
       assert.equal(expected.photos.length, 3);
       assert.deepEqual(expected.photos.map(({ width, height }) => [width, height]), [[512, 384], [384, 512], [512, 512]]);
       assert.deepEqual(await page.evaluate(async photos => {
-        const { unpackPhoto } = await import('./photo-data.js?v=1.2.3');
+        const { unpackPhoto } = await import('./photo-data.js?v=1.2.4');
         return photos.map(photo => { const pixels = unpackPhoto(photo); return [pixels[0], pixels[photo.width - 1]]; });
       }, expected.photos), [[0, 255], [0, 255], [0, 255]]);
       for (let i = 0; i < 3; i++) {
@@ -2558,7 +2694,7 @@ try {
       await recipient.locator('[data-close="share-dialog"]').click();
       await recipient.locator('#new-card').click();
       const reset = await recipient.evaluate(() => window.christmasApp.snapshot());
-      assert.equal(reset.card.photos, undefined); assert.equal(reset.card.music, 0); assert.equal(reset.opened, 0);
+      assert.equal(reset.card.photos, undefined); assert.equal(reset.card.music, 1); assert.equal(reset.opened, 0);
       assert.equal(new URL(recipient.url()).hash, ''); assert.equal(new URL(recipient.url()).search, '');
       await page.locator('[data-close="share-dialog"]').click();
       await page.reload(); await page.waitForSelector('body[data-ready="true"]');
@@ -2617,7 +2753,7 @@ try {
         } finally { releaseRead(); await loading.close(); }
       }
       assert.equal(errors.length, 0, errors.join('\n'));
-      results.push({ engine: name, checks: ['three default stock photos with credits', 'personal photo replacement', 'shape choice survives photo loading', 'restore stock photo', 'portrait, landscape, square and panorama without cropping', 'small originals and one-pixel edges', '256-shade packing', 'three photo shapes', 'larger display with no clipping or seams on phone, short phone and desktop', 'keyboard rotation', 'phone layout',
+      results.push({ engine: name, checks: ['one attached home tune with no home chooser', 'three default stock photos with credits', 'personal photo replacement', 'shape choice survives photo loading', 'restore stock photo', 'portrait, landscape, square and panorama without cropping', 'small originals and one-pixel edges', '256-shade packing', 'three photo shapes', 'larger display with no clipping or seams on phone, short phone and desktop', 'keyboard rotation', 'phone layout',
         'upload only on Share', 'short link', 'recipient restores photos and music choice', 'immutable sent card', 'remove photo', 'fresh-card reset', 'reload', 'service failure preserves photos and URL',
         ...(publicSite ? [] : ['fresh card cancels an initial read', 'reset cancels a save', 'old save cannot unlock a newer save'])], linkCharacters: link.length });
       await context.close();

@@ -191,8 +191,8 @@ Once startup finishes, it opens the queued fresh-card editor:
 
 <!-- SNIPPET: web/app.js -->
 ```javascript
-appReady = true;
-if (freshRequested) { freshRequested = false; makeYourOwn(); }
+  appReady = true; updateMusic();
+  if (freshRequested) { freshRequested = false; makeYourOwn(); }
 ```
 <!-- END SNIPPET: web/app.js -->
 
@@ -574,9 +574,25 @@ There are at most three attempts, using WebGPU, WebGL 2, and the illustration in
 
 The rest of the listener downloads the blob, releases its temporary URL, and makes the button usable again. A blob is a browser object holding file bytes. The [picture chapter](pictures.md) explains how those bytes become a PNG.
 
+
 ## Choose and play music
 
-The HTML offers a small fixed choice:
+Each card carries at most one tune. A new card attaches Jingle Bells, but the player waits for the visitor to press **Play music**. Opening a link does not copy the sender's playing state.
+
+### Keep one playback button on the card
+
+The small control sits inside the paper letter, immediately after the greeting:
+
+<!-- SNIPPET: web/index.html -->
+```html
+          <p class="greeting" id="greeting">May your Christmas be full of small joys, warm company, and a little wonder.</p>
+          <div class="music-controls" id="music-controls" hidden>
+            <button type="button" class="tool-button" id="play-music" aria-pressed="false" disabled>Play music</button>
+          </div>
+```
+<!-- END SNIPPET: web/index.html -->
+
+The music selector and download link belong to the editor:
 
 <!-- SNIPPET: web/index.html -->
 ```html
@@ -586,43 +602,16 @@ The HTML offers a small fixed choice:
             <option value="2">Silent Night · short music box</option>
           </select></label>
           <button type="button" class="button button-paper" id="preview-music" disabled>Preview music</button>
+          <a id="midi-download" class="midi-download" download hidden>Download MIDI</a>
           <p class="music-hint">The recipient taps Play to hear your tune. Music never starts by itself.</p>
 ```
 <!-- END SNIPPET: web/index.html -->
 
-`0` means no music. Choosing a tune does not play it. The editor's Preview button and the recipient's Play button call the music player only after a click:
+The sender can keep Jingle Bells, choose Silent Night, or choose **No music**. The editor's preview plays the draft choice. **Preview my card** applies it to the card; sharing keeps that choice in the new link.
 
-<!-- SNIPPET: web/app.js -->
-```javascript
-  listen(form.elements.music, 'change', () => { music.stop(); updateMusic(); });
-  for (const box of form.querySelectorAll('[data-photo-editor]')) {
-    const i = Number(box.dataset.photoEditor);
-    listen(box.querySelector('input'), 'change', async event => {
-      const file = event.target.files?.[0]; if (!file) return;
-      const revision = ++photoRevisions[i]; editorRevision++; pendingPhotos.add(i);
-      box.querySelector('[data-photo-status]').textContent = 'Making the small photo...';
-      try {
-        const photo = await readPhoto(file);
-        if (revision !== photoRevisions[i] || !$('editor-dialog').open) return;
-        draftPhotos[i] = { ...photo, shape: box.querySelector('select').value };
-        editorRevision++; updatePhotoEditor(i); $('editor-error').textContent = '';
-      } catch (error) {
-        if (revision === photoRevisions[i]) { $('editor-error').textContent = error.message; updatePhotoEditor(i); }
-      } finally { if (revision === photoRevisions[i]) pendingPhotos.delete(i); }
-    });
-    listen(box.querySelector('select'), 'change', event => {
-      const { data, width, height } = giftPhoto(draftPhotos, i);
-      draftPhotos[i] = { data, width, height, shape: event.target.value };
-      editorRevision++; updatePhotoEditor(i);
-    });
-    listen(box.querySelector('button'), 'click', () => { photoRevisions[i]++; pendingPhotos.delete(i); draftPhotos[i] = null; editorRevision++; updatePhotoEditor(i); });
-  }
-  listen($('preview-music'), 'click', () => playMusic(Number(form.elements.music.value)));
-  listen($('play-music'), 'click', () => playMusic(core.card.music));
-```
-<!-- END SNIPPET: web/app.js -->
+### `updateMusic` separates the attached song from the draft
 
-Starting a fresh card, saving, changing a tune, or closing the editor stops playback. MIDI files store notes and their timing. The card shows its play and download controls only when the saved choice has a MIDI file:
+`core.card.music` identifies the attached song. The music player's snapshot reports what is actually playing:
 
 <!-- SNIPPET: web/app.js -->
 ```javascript
@@ -631,19 +620,58 @@ function updateMusic() {
   const tune = TUNES[core.card.music];
   const state = music.snapshot();
   $('music-controls').hidden = !tune.file;
-  $('play-music').textContent = state.playing === tune.id && tune.file ? 'Stop music' : 'Play ' + tune.title;
+  $('play-music').textContent = state.playing === tune.id && tune.file ? 'Ⅱ Stop music' : '♪ Play music';
+  $('play-music').setAttribute('aria-label', (state.playing === tune.id && tune.file ? 'Stop ' : 'Play ') + tune.title);
   $('play-music').setAttribute('aria-pressed', String(state.playing === tune.id && !!tune.file));
-  $('play-music').disabled = state.loading;
-  if (tune.file) $('midi-download').href = tune.file;
-  const preview = Number(form.elements.music.value);
+  $('play-music').disabled = !appReady || state.loading;
+  const preview = Number(form.elements.music.value), previewTune = TUNES[preview];
+  $('midi-download').hidden = !previewTune.file;
+  if (previewTune.file) $('midi-download').href = previewTune.file;
   $('preview-music').disabled = !preview || state.loading;
   $('preview-music').textContent = state.playing === preview && preview ? 'Stop music' : 'Preview music';
+}
 ```
 <!-- END SNIPPET: web/app.js -->
 
-`aria-pressed` reports whether the selected tune is playing. The preview button uses the unsaved editor choice, while the recipient's button uses `core.card.music`.
+The card's playback button shows **Play music** or **Stop music**. Its `aria-label` includes the tune's title for assistive software. `aria-pressed` reports whether that attached song is playing. With no attached tune, the small playback control is hidden.
 
-The [music chapter](music.md) identifies the old printed scores and explains the MIDI files, browser sound, and cleanup.
+The editor reads `form.elements.music.value` instead. Its preview button and MIDI download follow the draft selection. Choosing **No music** disables Preview and hides the download. The card's playback button stays disabled until startup is ready. Loading a tune also disables playback buttons while the player waits for the file.
+
+### Start playback only after a click
+
+The selector only stops the previous preview and updates the controls:
+
+<!-- SNIPPET: web/app.js -->
+```javascript
+  listen(form.elements.music, 'change', () => { music.stop(); updateMusic(); });
+```
+<!-- END SNIPPET: web/app.js -->
+
+The two playback buttons pass their own choices to the same helper:
+
+<!-- SNIPPET: web/app.js -->
+```javascript
+  listen($('preview-music'), 'click', () => playMusic(Number(form.elements.music.value)));
+  listen($('play-music'), 'click', () => playMusic(core.card.music));
+```
+<!-- END SNIPPET: web/app.js -->
+
+If the requested tune is already playing, `playMusic` stops it. Otherwise it asks the player to start that tune:
+
+<!-- SNIPPET: web/app.js -->
+```javascript
+async function playMusic(choice) {
+  try {
+    if (music.snapshot().playing === choice) music.stop();
+    else await music.play(choice);
+  } catch (error) { report(error.message, true); }
+}
+```
+<!-- END SNIPPET: web/app.js -->
+
+Starting a fresh card, saving, changing a tune, or closing the editor stops playback. None of those actions starts the newly selected song. The [music chapter](music.md#start-only-after-a-request) shows how the player also ignores errors from cancelled older requests.
+
+The [music chapter](music.md) identifies the old printed scores and explains the unchanged MIDI files and browser sound.
 
 ## Keep the layout readable
 
@@ -805,14 +833,14 @@ The excerpts above come from these files. Each listing below is the whole file u
 
 <!-- SOURCE: web/app.js -->
 ```javascript
-import { openBlood } from './blood.js?v=1.2.3';
-import { createRenderer } from './renderer.js?v=1.2.3';
-import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.2.3';
-import { makePicture } from './picture.js?v=1.2.3';
-import { TUNES, createMusicPlayer } from './music.js?v=1.2.3';
-import { readPhoto, paintPhoto, createPhotoView } from './photos.js?v=1.2.3';
-import { saveCard, loadCard } from './card-service.js?v=1.2.3';
-import { giftPhoto, STOCK_PHOTOS } from './stock-photos.js?v=1.2.3';
+import { openBlood } from './blood.js?v=1.2.4';
+import { createRenderer } from './renderer.js?v=1.2.4';
+import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.2.4';
+import { makePicture } from './picture.js?v=1.2.4';
+import { TUNES, createMusicPlayer } from './music.js?v=1.2.4';
+import { readPhoto, paintPhoto, createPhotoView } from './photos.js?v=1.2.4';
+import { saveCard, loadCard } from './card-service.js?v=1.2.4';
+import { giftPhoto, STOCK_PHOTOS } from './stock-photos.js?v=1.2.4';
 
 const $ = id => document.getElementById(id);
 const form = $('editor-form');
@@ -902,11 +930,13 @@ function updateMusic() {
   const tune = TUNES[core.card.music];
   const state = music.snapshot();
   $('music-controls').hidden = !tune.file;
-  $('play-music').textContent = state.playing === tune.id && tune.file ? 'Stop music' : 'Play ' + tune.title;
+  $('play-music').textContent = state.playing === tune.id && tune.file ? 'Ⅱ Stop music' : '♪ Play music';
+  $('play-music').setAttribute('aria-label', (state.playing === tune.id && tune.file ? 'Stop ' : 'Play ') + tune.title);
   $('play-music').setAttribute('aria-pressed', String(state.playing === tune.id && !!tune.file));
-  $('play-music').disabled = state.loading;
-  if (tune.file) $('midi-download').href = tune.file;
-  const preview = Number(form.elements.music.value);
+  $('play-music').disabled = !appReady || state.loading;
+  const preview = Number(form.elements.music.value), previewTune = TUNES[preview];
+  $('midi-download').hidden = !previewTune.file;
+  if (previewTune.file) $('midi-download').href = previewTune.file;
   $('preview-music').disabled = !preview || state.loading;
   $('preview-music').textContent = state.playing === preview && preview ? 'Stop music' : 'Preview music';
 }
@@ -1234,7 +1264,7 @@ async function start() {
     snapshot: () => ({ ...core.snapshot(), card: core.card, renderer: renderer.kind, errors: [...renderer.validationErrors], diagnostics: [...renderer.diagnostics], music: music.snapshot(), memoryBytes: core.memoryBytes }),
     giftPoint: i => { const box = renderer.canvas.getBoundingClientRect(); return core.giftPoint(i, box.width, box.height); },
   });
-  appReady = true;
+  appReady = true; updateMusic();
   if (freshRequested) { freshRequested = false; makeYourOwn(); }
 }
 
@@ -1280,8 +1310,8 @@ start().catch(error => {
   <meta property="og:image" content="https://rahuldave.com/christmas2026/preview.png">
   <title>A little Christmas · 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=1.2.3">
-  <script type="module" src="app.js?v=1.2.3"></script>
+  <link rel="stylesheet" href="style.css?v=1.2.4">
+  <script type="module" src="app.js?v=1.2.4"></script>
 </head>
 <body>
   <button type="button" class="skip-link" id="skip-card">Skip to the Christmas card</button>
@@ -1317,10 +1347,6 @@ start().catch(error => {
           <button type="button" id="motion" class="tool-button" aria-pressed="false"><span aria-hidden="true">Ⅱ</span><span data-motion-label>Pause snow</span></button>
           <button type="button" id="reset-view" class="tool-button tool-icon" aria-label="Reset the view" title="Reset the view">↺</button>
         </div>
-        <div class="music-controls" id="music-controls" hidden>
-          <button type="button" class="tool-button" id="play-music" aria-pressed="false">Play music</button>
-          <a id="midi-download" download>Download MIDI</a>
-        </div>
       </div>
 
       <div class="letter-column">
@@ -1328,6 +1354,9 @@ start().catch(error => {
           <div class="letter-top"><span>DELIVERED WITH LOVE</span><span aria-hidden="true">✦</span></div>
           <p class="letter-for">For <span id="recipient">you</span>,</p>
           <p class="greeting" id="greeting">May your Christmas be full of small joys, warm company, and a little wonder.</p>
+          <div class="music-controls" id="music-controls" hidden>
+            <button type="button" class="tool-button" id="play-music" aria-pressed="false" disabled>Play music</button>
+          </div>
           <div class="letter-signature"><span class="signature-rule" aria-hidden="true"></span><p>With love,<br><span id="sender">A friend</span></p></div>
           <div class="letter-bottom"><span>DECEMBER 2026</span><svg viewBox="0 0 48 38" aria-hidden="true"><path d="M24 30C17 25 7 19 7 12a8 8 0 0 1 17-1 8 8 0 0 1 17 1c0 7-10 13-17 18Z"/><path d="m4 31 40-24m-5-2 5 2-2 5"/></svg></div>
         </article>
@@ -1392,6 +1421,7 @@ start().catch(error => {
             <option value="2">Silent Night · short music box</option>
           </select></label>
           <button type="button" class="button button-paper" id="preview-music" disabled>Preview music</button>
+          <a id="midi-download" class="midi-download" download hidden>Download MIDI</a>
           <p class="music-hint">The recipient taps Play to hear your tune. Music never starts by itself.</p>
 
           <fieldset class="theme-fields"><legend>Set the mood</legend>
@@ -1599,9 +1629,10 @@ input[type='range'] { width: 100%; margin: 18px 0 8px; accent-color: #58705b; cu
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
-.music-controls { display: flex; align-items: center; justify-content: center; gap: 22px; padding-top: 20px; font-size: 12px; color: #cbd3d6; }
+.music-controls { display:flex; align-items:center; margin:14px 0 6px; color:#53694c; }
+.music-controls .tool-button { color:inherit; padding:6px 0; font-size:12px; border-bottom:1px solid #b9ac87; }
 .music-controls[hidden] { display: none; }
-.music-controls a { color: inherit; text-underline-offset: 4px; }
+.midi-download { display:inline-block; margin-left:12px; color:#43594c; font-size:12px; text-underline-offset:4px; }
 .editor-settings select { width: 100%; margin: 10px 0 14px; padding: 10px; background: #faf7ee; border: 1px solid #b9b3a3; color: #273b36; font: inherit; }
 .music-hint { font-size: 12px; line-height: 1.5; color: #5a675e; }
 /* The original photo is resized locally. Only the tiny copy travels with a card. */

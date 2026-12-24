@@ -1,4 +1,4 @@
-import { fitPhoto, packGrayPhoto, unpackPhoto } from './photo-data.js?v=1.2.3';
+import { fitPhoto, packGrayPhoto, unpackPhoto } from './photo-data.js?v=1.2.4';
 
 export async function readPhoto(file) {
   if (file.size > 20 * 1024 * 1024) throw Error('Choose a photo smaller than 20 MB.');

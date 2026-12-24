@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readMidi, TUNES } from '../web/music.js';
+import { readMidi, TUNES, createMusicPlayer } from '../web/music.js';
 
 const scores = JSON.parse(readFileSync(new URL('../music/scores.json', import.meta.url)));
 for (const score of scores) {
@@ -32,4 +32,34 @@ test('damaged, oversized and unfinished MIDI tracks are refused', () => {
     bytes => { bytes[bytes.length - 2] = 46; },
     bytes => { bytes[bytes.indexOf(144, 22) + 2] = 0; },
   ]) { const bytes = Uint8Array.from(good); mutate(bytes); assert.throws(() => readMidi(bytes)); }
+});
+
+test('canceled tune failures stay silent while current failures are reported', async () => {
+  const originalFetch = globalThis.fetch, originalAudio = globalThis.AudioContext;
+  class Audio {
+    state = 'suspended';
+    resume() { this.state = 'running'; return Promise.resolve(); }
+    suspend() { this.state = 'suspended'; return Promise.resolve(); }
+    close() { this.state = 'closed'; return Promise.resolve(); }
+  }
+  globalThis.AudioContext = Audio;
+  let release;
+  globalThis.fetch = () => new Promise(resolve => { release = resolve; });
+  const canceled = createMusicPlayer();
+  try {
+    const playing = canceled.play(1);
+    canceled.stop();
+    release({ ok: false });
+    await assert.doesNotReject(playing);
+    assert.equal(canceled.snapshot().playing, 0);
+    assert.equal(canceled.snapshot().loading, false);
+    globalThis.fetch = async () => ({ ok: false });
+    const current = createMusicPlayer();
+    try { await assert.rejects(current.play(1), /could not load/); }
+    finally { await current.close(); }
+  } finally {
+    await canceled.close();
+    globalThis.fetch = originalFetch;
+    if (originalAudio === undefined) delete globalThis.AudioContext; else globalThis.AudioContext = originalAudio;
+  }
 });

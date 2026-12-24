@@ -5,7 +5,7 @@ test "default card is valid" {
     assert valid_card(c)
     assert c.lights
     assert c.palette == 0
-    assert c.music == 0
+    assert c.music == 1
 }
 
 test "card text limits count Unicode characters" {
@@ -194,7 +194,7 @@ test "reset starts a fresh card and keeps the prepared shader" {
         assert reset_card(h, reduced)
         let .Some(s) = std.hot.try_box_take<Scene>(h) else { assert false; return }
         defer { std.hot.box_put<Scene>(h, move s) }
-        assert s.card.recipient == "You" && s.card.music == 0
+        assert s.card.recipient == "You" && s.card.music == 1
         assert s.card.memory == default_card().memory
         assert s.opened == 0 && s.time == 0.0 && s.last == -1.0 && s.shake == 0.0
         assert s.yaw == -0.16 && s.pitch == 0.23 && s.zoom == 1.0

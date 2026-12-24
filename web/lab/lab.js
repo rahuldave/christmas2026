@@ -1,5 +1,5 @@
-import { openBlood } from '../blood.js?v=1.2.3';
-import { createRenderer } from '../renderer.js?v=1.2.3';
+import { openBlood } from '../blood.js?v=1.2.4';
+import { createRenderer } from '../renderer.js?v=1.2.4';
 
 const $ = id => document.getElementById(id);
 let core, renderer, frame = 0, last = 0;

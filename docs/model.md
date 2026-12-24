@@ -35,7 +35,31 @@ The first six fields are the words on the card and inside its presents. `palette
 
 Photo data stays beside this structure in the JavaScript wrapper. It does not enter the compiled Blood model or its shader buffers. The [photo chapter](photos.md#keep-photos-beside-the-blood-model) shows how the wrapper separates and rejoins those parts.
 
-`music` defaults to zero, meaning silence. Values 1 and 2 select **Jingle Bells** and **Silent Night**. A saved card keeps the choice, but whether it is playing belongs to the browser. Every recipient starts with music stopped.
+The `music` field defaults to zero, meaning **No music**, when a choice is missing. Values 1 and 2 select **Jingle Bells** and **Silent Night**. A saved card keeps that one choice, while the browser keeps track of whether it is playing.
+
+`default_card` explicitly attaches Jingle Bells to a new card:
+
+<!-- SNIPPET: model.blood -->
+```blood
+pub fn default_card() -> Card {
+    Card {
+        recipient: "You"
+        sender: "A friend"
+        greeting: "May your Christmas be full of small joys, warm company, and a little wonder."
+        memory: "Here is to the little moments that made this year brighter."
+        thanks: "Thank you for being part of my year. It would not have been the same without you."
+        wish: "May the next year bring you peace, good company, and something wonderful to look forward to."
+        palette: 0
+        snow: 0.55
+        lights: true
+        seed: 26
+        music: 1
+    }
+}
+```
+<!-- END SNIPPET: model.blood -->
+
+The `music: 1` line chooses the song. It does not start playback. Both the first card and **Make your own** use this function, so each fresh card has Jingle Bells attached but silent. A missing choice and older ten-value links still mean no music.
 
 `@derive(std.Json)` asks Blood to make a JSON reader and writer for this structure. JSON is a text format for named values. Rust readers may know a similar use of Serde's derive attributes. Here the support comes from Blood's standard library.
 
@@ -343,7 +367,7 @@ pub fn default_card() -> Card {
         snow: 0.55
         lights: true
         seed: 26
-        music: 0
+        music: 1
     }
 }
 

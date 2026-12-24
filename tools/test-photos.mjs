@@ -28,6 +28,11 @@ try {
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(url + '?view=simple');
       await page.waitForSelector('body[data-ready="true"]');
+      assert.equal((await page.evaluate(() => christmasApp.snapshot().card)).music, 1);
+      assert.equal((await page.evaluate(() => christmasApp.snapshot().music)).playing, 0);
+      assert.equal(await page.getByRole('button', { name: 'Play Jingle Bells', exact: true }).isVisible(), true);
+      assert.equal(await page.locator('select:visible').count(), 0, 'The home page is a finished card, with no song chooser.');
+      assert.equal(await page.locator('#music-controls a').count(), 0);
       for (let i = 0; i < 3; i++) {
         await page.locator(`[data-gift="${i}"]`).click();
         await page.locator('#gift-photo canvas[data-photo-ready="true"]').waitFor();
@@ -52,8 +57,8 @@ try {
         }, { width, height }), 'base64'));
       }
       const sizing = await page.evaluate(async () => {
-        const { readPhoto } = await import('./photos.js?v=1.2.3');
-        const { unpackPhoto } = await import('./photo-data.js?v=1.2.3');
+        const { readPhoto } = await import('./photos.js?v=1.2.4');
+        const { unpackPhoto } = await import('./photo-data.js?v=1.2.4');
         const results = [];
         for (const [width, height] of [[1600, 900], [900, 1600], [6000, 1000], [80, 60], [1, 400], [400, 1], [1, 1]]) {
           const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
@@ -74,8 +79,8 @@ try {
       ]) {
         await page.setViewportSize(scenario.viewport);
         const framing = await page.evaluate(async width => {
-          const { createPhotoView } = await import('./photos.js?v=1.2.3');
-          const { packGrayPhoto } = await import('./photo-data.js?v=1.2.3');
+          const { createPhotoView } = await import('./photos.js?v=1.2.4');
+          const { packGrayPhoto } = await import('./photo-data.js?v=1.2.4');
           const root = document.createElement('div');
           root.className = 'gift-photo';
           root.style.cssText = 'position:fixed;left:0;top:0;width:' + width + 'px;z-index:-1';
@@ -147,7 +152,7 @@ try {
       assert.equal(expected.photos.length, 3);
       assert.deepEqual(expected.photos.map(({ width, height }) => [width, height]), [[512, 384], [384, 512], [512, 512]]);
       assert.deepEqual(await page.evaluate(async photos => {
-        const { unpackPhoto } = await import('./photo-data.js?v=1.2.3');
+        const { unpackPhoto } = await import('./photo-data.js?v=1.2.4');
         return photos.map(photo => { const pixels = unpackPhoto(photo); return [pixels[0], pixels[photo.width - 1]]; });
       }, expected.photos), [[0, 255], [0, 255], [0, 255]]);
       for (let i = 0; i < 3; i++) {
@@ -187,7 +192,7 @@ try {
       await recipient.locator('[data-close="share-dialog"]').click();
       await recipient.locator('#new-card').click();
       const reset = await recipient.evaluate(() => window.christmasApp.snapshot());
-      assert.equal(reset.card.photos, undefined); assert.equal(reset.card.music, 0); assert.equal(reset.opened, 0);
+      assert.equal(reset.card.photos, undefined); assert.equal(reset.card.music, 1); assert.equal(reset.opened, 0);
       assert.equal(new URL(recipient.url()).hash, ''); assert.equal(new URL(recipient.url()).search, '');
       await page.locator('[data-close="share-dialog"]').click();
       await page.reload(); await page.waitForSelector('body[data-ready="true"]');
@@ -246,7 +251,7 @@ try {
         } finally { releaseRead(); await loading.close(); }
       }
       assert.equal(errors.length, 0, errors.join('\n'));
-      results.push({ engine: name, checks: ['three default stock photos with credits', 'personal photo replacement', 'shape choice survives photo loading', 'restore stock photo', 'portrait, landscape, square and panorama without cropping', 'small originals and one-pixel edges', '256-shade packing', 'three photo shapes', 'larger display with no clipping or seams on phone, short phone and desktop', 'keyboard rotation', 'phone layout',
+      results.push({ engine: name, checks: ['one attached home tune with no home chooser', 'three default stock photos with credits', 'personal photo replacement', 'shape choice survives photo loading', 'restore stock photo', 'portrait, landscape, square and panorama without cropping', 'small originals and one-pixel edges', '256-shade packing', 'three photo shapes', 'larger display with no clipping or seams on phone, short phone and desktop', 'keyboard rotation', 'phone layout',
         'upload only on Share', 'short link', 'recipient restores photos and music choice', 'immutable sent card', 'remove photo', 'fresh-card reset', 'reload', 'service failure preserves photos and URL',
         ...(publicSite ? [] : ['fresh card cancels an initial read', 'reset cancels a save', 'old save cannot unlock a newer save'])], linkCharacters: link.length });
       await context.close();

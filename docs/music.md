@@ -2,11 +2,11 @@
 title: Choose and play a short Christmas tune
 ---
 
-The editor offers **No music**, **Jingle Bells**, and **Silent Night**. A saved tune choice travels in the card link. The recipient must choose **Play**. Opening a card never starts sound by itself.
+Each card can have one attached tune. A fresh card comes with **Jingle Bells**. The recipient uses the small **Play music** button to choose when to listen. Opening a card never starts sound by itself.
 
 The downloads are MIDI files. MIDI stores which notes to play and when, rather than a recording. The browser reads those files and plays a quiet music-box sound.
 
-Use the [local app](run.md), choose **Make your own**, select a tune, preview it, and choose **Share this card**. Open its share link in a fresh tab and check that the tune waits for Play.
+Open the [card](https://rahuldave.com/christmas2026/) or your [local copy](run.md) and press **Play music**. Use **Edit this card** to choose **Silent Night** or **No music**. The editor has the preview and MIDI download. Choose **Preview my card**, then **Share this card**. Open the link in a fresh tab to check that playback still waits for **Play music**.
 
 ## Identify the scores
 
@@ -67,7 +67,20 @@ Blood stores a whole number for the choice:
 ```
 <!-- END SNIPPET: model.blood -->
 
-Zero is the default. The browser's matching table gives each choice its title and file:
+Zero is the field's fallback for a missing choice. New cards use a different starting value, set explicitly by `default_card`:
+
+<!-- SNIPPET: model.blood -->
+```blood
+        palette: 0
+        snow: 0.55
+        lights: true
+        seed: 26
+        music: 1
+    }
+```
+<!-- END SNIPPET: model.blood -->
+
+The browser's matching table gives each choice its title and file:
 
 <!-- SNIPPET: web/music.js -->
 ```javascript
@@ -81,9 +94,79 @@ export const TUNES = Object.freeze([
 
 The [URL writer](sharing.md#encode-the-values) adds music as an optional eleventh value in the older link format. Old ten-value links stay silent. New short links retrieve the choice as part of the saved card. Neither format stores the MIDI file bytes or whether the sender was playing it.
 
-Starting a fresh card stops playback and returns the choice to **No music**.
+Starting a fresh card stops playback and attaches Jingle Bells again. A selected song and sound actually playing are separate states.
 
 The player lives in JavaScript because browser sound belongs to the page. Blood continues to store and validate the saved choice.
+
+## Keep the card's music control small
+
+The card shows one small playback button inside the paper letter, immediately after the greeting:
+
+<!-- SNIPPET: web/index.html -->
+```html
+          <p class="greeting" id="greeting">May your Christmas be full of small joys, warm company, and a little wonder.</p>
+          <div class="music-controls" id="music-controls" hidden>
+            <button type="button" class="tool-button" id="play-music" aria-pressed="false" disabled>Play music</button>
+          </div>
+```
+<!-- END SNIPPET: web/index.html -->
+
+`updateMusic` names the attached tune for assistive software while keeping the visible label short:
+
+<!-- SNIPPET: web/app.js -->
+```javascript
+function updateMusic() {
+  if (!core || stopped) return;
+  const tune = TUNES[core.card.music];
+  const state = music.snapshot();
+  $('music-controls').hidden = !tune.file;
+  $('play-music').textContent = state.playing === tune.id && tune.file ? 'Ⅱ Stop music' : '♪ Play music';
+  $('play-music').setAttribute('aria-label', (state.playing === tune.id && tune.file ? 'Stop ' : 'Play ') + tune.title);
+  $('play-music').setAttribute('aria-pressed', String(state.playing === tune.id && !!tune.file));
+  $('play-music').disabled = !appReady || state.loading;
+  const preview = Number(form.elements.music.value), previewTune = TUNES[preview];
+  $('midi-download').hidden = !previewTune.file;
+  if (previewTune.file) $('midi-download').href = previewTune.file;
+  $('preview-music').disabled = !preview || state.loading;
+  $('preview-music').textContent = state.playing === preview && preview ? 'Stop music' : 'Preview music';
+}
+```
+<!-- END SNIPPET: web/app.js -->
+
+When the attached song is playing, the button says **Stop music**. Otherwise it says **Play music**. `aria-label` gives the full song name, and `aria-pressed` reports whether that song is playing. A card with **No music** hides this control.
+
+Selection stays in the editor:
+
+<!-- SNIPPET: web/index.html -->
+```html
+          <label>Christmas music<select name="music" id="music-choice">
+            <option value="0">No music</option>
+            <option value="1">Jingle Bells · short music box</option>
+            <option value="2">Silent Night · short music box</option>
+          </select></label>
+          <button type="button" class="button button-paper" id="preview-music" disabled>Preview music</button>
+          <a id="midi-download" class="midi-download" download hidden>Download MIDI</a>
+          <p class="music-hint">The recipient taps Play to hear your tune. Music never starts by itself.</p>
+```
+<!-- END SNIPPET: web/index.html -->
+
+The editor's **Preview music** plays its draft choice. **Download MIDI** follows that same draft, even before it is applied to the card. **Preview my card** applies the edited choice, and **Share this card** puts it in the link.
+
+The card's playback button always passes its attached tune to `playMusic`. The helper starts that tune or stops it if it is already playing:
+
+<!-- SNIPPET: web/app.js -->
+```javascript
+async function playMusic(choice) {
+  try {
+    if (music.snapshot().playing === choice) music.stop();
+    else await music.play(choice);
+  } catch (error) { report(error.message, true); }
+}
+```
+<!-- END SNIPPET: web/app.js -->
+
+No selection or card-opening code calls `play` by itself. Only an explicit playback request starts the player.
+
 
 ## Build the MIDI files
 
@@ -244,7 +327,7 @@ Once the file arrives, it schedules the notes and sets an automatic stop:
 ```javascript
         let midi = cache.get(id);
         if (!midi) {
-          const response = await fetch(new URL(tune.file + '?v=1.2.3', import.meta.url));
+          const response = await fetch(new URL(tune.file + '?v=1.2.4', import.meta.url));
           if (!response.ok) throw Error('The Christmas tune could not load.');
           midi = readMidi(await response.arrayBuffer()); cache.set(id, midi);
         }
@@ -253,13 +336,26 @@ Once the file arrives, it schedules the notes and sets an automatic stop:
         cancel = scheduleMidi(context, midi);
         playing = id; loading = false; onChange();
         timer = setTimeout(stop, (midi.duration + 0.3) * 1000);
-      } catch (error) { if (request === token) stop(); throw error; }
 ```
 <!-- END SNIPPET: web/music.js -->
 
 `cache` keeps a tune already read. The player compares `request` with `token`. If the visitor clicks Stop during a download, that comparison prevents playback when the fetch finishes.
 
-The stop function cancels the pending request too:
+The error path makes the same comparison:
+
+<!-- SNIPPET: web/music.js -->
+```javascript
+      } catch (error) {
+        if (request !== token) return;
+        stop(); throw error;
+      }
+```
+<!-- END SNIPPET: web/music.js -->
+
+An error from an older, cancelled play request is ignored. A failure from the current request stops that attempt and reaches the page's error message. Ignoring the old failure keeps it from interrupting a newer choice.
+
+
+The stop function cancels pending playback too:
 
 <!-- SNIPPET: web/music.js -->
 ```javascript
@@ -598,7 +694,7 @@ export function createMusicPlayer(onChange = () => {}) {
       try {
         let midi = cache.get(id);
         if (!midi) {
-          const response = await fetch(new URL(tune.file + '?v=1.2.3', import.meta.url));
+          const response = await fetch(new URL(tune.file + '?v=1.2.4', import.meta.url));
           if (!response.ok) throw Error('The Christmas tune could not load.');
           midi = readMidi(await response.arrayBuffer()); cache.set(id, midi);
         }
@@ -607,7 +703,10 @@ export function createMusicPlayer(onChange = () => {}) {
         cancel = scheduleMidi(context, midi);
         playing = id; loading = false; onChange();
         timer = setTimeout(stop, (midi.duration + 0.3) * 1000);
-      } catch (error) { if (request === token) stop(); throw error; }
+      } catch (error) {
+        if (request !== token) return;
+        stop(); throw error;
+      }
     },
     stop,
     close() { stop(); if (context && context.state !== 'closed') return context.close(); },

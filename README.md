@@ -60,7 +60,9 @@ Open a present to tilt its photo, wrap it around a bubble, or turn it into a swi
 
 Older links that contain the card's words still work. When the saving service is unavailable, cards using only unchanged stock pictures can use that longer link format. No recipient account is needed.
 
-Music is off by default. You can preview a short **Jingle Bells** or **Silent Night** excerpt while editing. The recipient chooses **Play** to listen; music never starts by itself. The [music guide](docs/music.md) identifies the old printed scores and explains the MIDI files.
+A new card has **Jingle Bells** attached. Press the small **Play music** button in the letter to hear it, or **Stop music** to stop it. Opening a card never starts sound by itself.
+
+To change the attached tune, choose **Edit this card** and use **Christmas music**. The editor also has **Preview music** and **Download MIDI**. Choose **No music** to remove the tune. Choose **Preview my card** to apply your change, then **Share this card**. The [music guide](docs/music.md) identifies the old printed scores and explains the MIDI files.
 
 Anyone with the link can read the saved messages and photos. The app does not encrypt the card data. The service operator can also read saved cards. A link already sent keeps its original contents when you edit your own card.
 

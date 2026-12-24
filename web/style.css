@@ -156,9 +156,10 @@ input[type='range'] { width: 100%; margin: 18px 0 8px; accent-color: #58705b; cu
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
-.music-controls { display: flex; align-items: center; justify-content: center; gap: 22px; padding-top: 20px; font-size: 12px; color: #cbd3d6; }
+.music-controls { display:flex; align-items:center; margin:14px 0 6px; color:#53694c; }
+.music-controls .tool-button { color:inherit; padding:6px 0; font-size:12px; border-bottom:1px solid #b9ac87; }
 .music-controls[hidden] { display: none; }
-.music-controls a { color: inherit; text-underline-offset: 4px; }
+.midi-download { display:inline-block; margin-left:12px; color:#43594c; font-size:12px; text-underline-offset:4px; }
 .editor-settings select { width: 100%; margin: 10px 0 14px; padding: 10px; background: #faf7ee; border: 1px solid #b9b3a3; color: #273b36; font: inherit; }
 .music-hint { font-size: 12px; line-height: 1.5; color: #5a675e; }
 /* The original photo is resized locally. Only the tiny copy travels with a card. */

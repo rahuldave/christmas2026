@@ -1,11 +1,11 @@
-import { openBlood } from './blood.js?v=1.2.3';
-import { createRenderer } from './renderer.js?v=1.2.3';
-import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.2.3';
-import { makePicture } from './picture.js?v=1.2.3';
-import { TUNES, createMusicPlayer } from './music.js?v=1.2.3';
-import { readPhoto, paintPhoto, createPhotoView } from './photos.js?v=1.2.3';
-import { saveCard, loadCard } from './card-service.js?v=1.2.3';
-import { giftPhoto, STOCK_PHOTOS } from './stock-photos.js?v=1.2.3';
+import { openBlood } from './blood.js?v=1.2.4';
+import { createRenderer } from './renderer.js?v=1.2.4';
+import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.2.4';
+import { makePicture } from './picture.js?v=1.2.4';
+import { TUNES, createMusicPlayer } from './music.js?v=1.2.4';
+import { readPhoto, paintPhoto, createPhotoView } from './photos.js?v=1.2.4';
+import { saveCard, loadCard } from './card-service.js?v=1.2.4';
+import { giftPhoto, STOCK_PHOTOS } from './stock-photos.js?v=1.2.4';
 
 const $ = id => document.getElementById(id);
 const form = $('editor-form');
@@ -95,11 +95,13 @@ function updateMusic() {
   const tune = TUNES[core.card.music];
   const state = music.snapshot();
   $('music-controls').hidden = !tune.file;
-  $('play-music').textContent = state.playing === tune.id && tune.file ? 'Stop music' : 'Play ' + tune.title;
+  $('play-music').textContent = state.playing === tune.id && tune.file ? 'Ⅱ Stop music' : '♪ Play music';
+  $('play-music').setAttribute('aria-label', (state.playing === tune.id && tune.file ? 'Stop ' : 'Play ') + tune.title);
   $('play-music').setAttribute('aria-pressed', String(state.playing === tune.id && !!tune.file));
-  $('play-music').disabled = state.loading;
-  if (tune.file) $('midi-download').href = tune.file;
-  const preview = Number(form.elements.music.value);
+  $('play-music').disabled = !appReady || state.loading;
+  const preview = Number(form.elements.music.value), previewTune = TUNES[preview];
+  $('midi-download').hidden = !previewTune.file;
+  if (previewTune.file) $('midi-download').href = previewTune.file;
   $('preview-music').disabled = !preview || state.loading;
   $('preview-music').textContent = state.playing === preview && preview ? 'Stop music' : 'Preview music';
 }
@@ -427,7 +429,7 @@ async function start() {
     snapshot: () => ({ ...core.snapshot(), card: core.card, renderer: renderer.kind, errors: [...renderer.validationErrors], diagnostics: [...renderer.diagnostics], music: music.snapshot(), memoryBytes: core.memoryBytes }),
     giftPoint: i => { const box = renderer.canvas.getBoundingClientRect(); return core.giftPoint(i, box.width, box.height); },
   });
-  appReady = true;
+  appReady = true; updateMusic();
   if (freshRequested) { freshRequested = false; makeYourOwn(); }
 }
 

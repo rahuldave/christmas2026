@@ -1,8 +1,8 @@
-import { validateCard, MAX_CARD_BYTES } from './card-codec.js?v=1.2.3';
+import { validateCard, MAX_CARD_BYTES } from './card-codec.js?v=1.2.4';
 
 export async function openBlood({ bytes, reduced = false } = {}) {
   if (!bytes) {
-    const response = await fetch(new URL('app.wasm?v=1.2.3', import.meta.url));
+    const response = await fetch(new URL('app.wasm?v=1.2.4', import.meta.url));
     if (!response.ok) throw Error('The card could not load. Please try again.');
     bytes = await response.arrayBuffer();
   }

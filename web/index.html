@@ -11,8 +11,8 @@
   <meta property="og:image" content="https://rahuldave.com/christmas2026/preview.png">
   <title>A little Christmas · 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=1.2.3">
-  <script type="module" src="app.js?v=1.2.3"></script>
+  <link rel="stylesheet" href="style.css?v=1.2.4">
+  <script type="module" src="app.js?v=1.2.4"></script>
 </head>
 <body>
   <button type="button" class="skip-link" id="skip-card">Skip to the Christmas card</button>
@@ -48,10 +48,6 @@
           <button type="button" id="motion" class="tool-button" aria-pressed="false"><span aria-hidden="true">Ⅱ</span><span data-motion-label>Pause snow</span></button>
           <button type="button" id="reset-view" class="tool-button tool-icon" aria-label="Reset the view" title="Reset the view">↺</button>
         </div>
-        <div class="music-controls" id="music-controls" hidden>
-          <button type="button" class="tool-button" id="play-music" aria-pressed="false">Play music</button>
-          <a id="midi-download" download>Download MIDI</a>
-        </div>
       </div>
 
       <div class="letter-column">
@@ -59,6 +55,9 @@
           <div class="letter-top"><span>DELIVERED WITH LOVE</span><span aria-hidden="true">✦</span></div>
           <p class="letter-for">For <span id="recipient">you</span>,</p>
           <p class="greeting" id="greeting">May your Christmas be full of small joys, warm company, and a little wonder.</p>
+          <div class="music-controls" id="music-controls" hidden>
+            <button type="button" class="tool-button" id="play-music" aria-pressed="false" disabled>Play music</button>
+          </div>
           <div class="letter-signature"><span class="signature-rule" aria-hidden="true"></span><p>With love,<br><span id="sender">A friend</span></p></div>
           <div class="letter-bottom"><span>DECEMBER 2026</span><svg viewBox="0 0 48 38" aria-hidden="true"><path d="M24 30C17 25 7 19 7 12a8 8 0 0 1 17-1 8 8 0 0 1 17 1c0 7-10 13-17 18Z"/><path d="m4 31 40-24m-5-2 5 2-2 5"/></svg></div>
         </article>
@@ -123,6 +122,7 @@
             <option value="2">Silent Night · short music box</option>
           </select></label>
           <button type="button" class="button button-paper" id="preview-music" disabled>Preview music</button>
+          <a id="midi-download" class="midi-download" download hidden>Download MIDI</a>
           <p class="music-hint">The recipient taps Play to hear your tune. Music never starts by itself.</p>
 
           <fieldset class="theme-fields"><legend>Set the mood</legend>

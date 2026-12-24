@@ -1,10 +1,10 @@
 {
-  "checkedAt": "2026-12-24T15:29:37.276Z",
+  "checkedAt": "2026-12-24T16:29:26.017Z",
   "platform": "darwin 24.2.0 arm64",
   "compiler": "blood 0.0.19 (#54f5e63e, store vintage #c0ae8ad1)",
   "wasm": {
-    "bytes": 521198,
-    "sha256": "65f6436156b802319e4f6975c6f7d9f53f06ad39041025cadc7829c5e071a681"
+    "bytes": 521206,
+    "sha256": "d3ea134e9a49b02a021fe627bd4a99dd64394663a69cfe7ae21922f998e888c3"
   },
   "blood": [
     "fresh native tests",
@@ -140,6 +140,8 @@
       "chromium keeps the real 3D scene when WebGPU is unavailable: [\"WebGPU is unavailable in this browser.\"]",
       "chromium WebGL agrees with the Blood CPU reference",
       "chromium waits for the recipient before starting audio",
+      "chromium presents one attached tune with a discreet play control, not a home chooser",
+      "chromium editor MIDI download follows the draft tune",
       "chromium previews and stops the selected MIDI tune",
       "chromium saves the music choice in the shared URL",
       "chromium recipient can play and stop the tune",
@@ -147,6 +149,8 @@
       "chromium renders audible, unclipped MIDI notes for tune 1",
       "chromium renders audible, unclipped MIDI notes for tune 2",
       "The short MIDI excerpt stops by itself",
+      "chromium No music disables preview and hides the editor download",
+      "chromium an explicitly quiet card keeps its home page silent",
       "chromium downloads a complete PNG from the compatible 3D scene",
       "chromium keeps the same 3D renderer after picture export",
       "WebGPU and WebGL keep the same artwork for palette 0",
@@ -159,23 +163,31 @@
       "firefox keeps the real 3D scene when WebGPU is unavailable: [\"WebGPU is unavailable in this browser.\"]",
       "firefox WebGL agrees with the Blood CPU reference",
       "firefox waits for the recipient before starting audio",
+      "firefox presents one attached tune with a discreet play control, not a home chooser",
+      "firefox editor MIDI download follows the draft tune",
       "firefox previews and stops the selected MIDI tune",
       "firefox saves the music choice in the shared URL",
       "firefox recipient can play and stop the tune",
       "firefox offers a real downloadable MIDI file",
       "firefox renders audible, unclipped MIDI notes for tune 1",
       "firefox renders audible, unclipped MIDI notes for tune 2",
+      "firefox No music disables preview and hides the editor download",
+      "firefox an explicitly quiet card keeps its home page silent",
       "firefox downloads a complete PNG from the compatible 3D scene",
       "firefox keeps the same 3D renderer after picture export",
       "webkit keeps the real 3D scene when WebGPU is unavailable: [\"WebGPU is unavailable in this browser.\"]",
       "webkit WebGL agrees with the Blood CPU reference",
       "webkit waits for the recipient before starting audio",
+      "webkit presents one attached tune with a discreet play control, not a home chooser",
+      "webkit editor MIDI download follows the draft tune",
       "webkit previews and stops the selected MIDI tune",
       "webkit saves the music choice in the shared URL",
       "webkit recipient can play and stop the tune",
       "webkit offers a real downloadable MIDI file",
       "webkit renders audible, unclipped MIDI notes for tune 1",
       "webkit renders audible, unclipped MIDI notes for tune 2",
+      "webkit No music disables preview and hides the editor download",
+      "webkit an explicitly quiet card keeps its home page silent",
       "webkit downloads a complete PNG from the compatible 3D scene",
       "webkit keeps the same 3D renderer after picture export"
     ],
@@ -331,6 +343,7 @@
       {
         "engine": "chromium",
         "checks": [
+          "one attached home tune with no home chooser",
           "three default stock photos with credits",
           "personal photo replacement",
           "shape choice survives photo loading",
@@ -359,6 +372,7 @@
       {
         "engine": "firefox",
         "checks": [
+          "one attached home tune with no home chooser",
           "three default stock photos with credits",
           "personal photo replacement",
           "shape choice survives photo loading",
@@ -387,6 +401,7 @@
       {
         "engine": "webkit",
         "checks": [
+          "one attached home tune with no home chooser",
           "three default stock photos with credits",
           "personal photo replacement",
           "shape choice survives photo loading",

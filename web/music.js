@@ -107,7 +107,7 @@ export function createMusicPlayer(onChange = () => {}) {
       try {
         let midi = cache.get(id);
         if (!midi) {
-          const response = await fetch(new URL(tune.file + '?v=1.2.3', import.meta.url));
+          const response = await fetch(new URL(tune.file + '?v=1.2.4', import.meta.url));
           if (!response.ok) throw Error('The Christmas tune could not load.');
           midi = readMidi(await response.arrayBuffer()); cache.set(id, midi);
         }
@@ -116,7 +116,10 @@ export function createMusicPlayer(onChange = () => {}) {
         cancel = scheduleMidi(context, midi);
         playing = id; loading = false; onChange();
         timer = setTimeout(stop, (midi.duration + 0.3) * 1000);
-      } catch (error) { if (request === token) stop(); throw error; }
+      } catch (error) {
+        if (request !== token) return;
+        stop(); throw error;
+      }
     },
     stop,
     close() { stop(); if (context && context.state !== 'closed') return context.close(); },
