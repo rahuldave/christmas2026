@@ -104,14 +104,24 @@ async function musicChecks(page, name, base) {
   await page.getByRole('button', { name: 'Make it yours' }).click();
   await page.getByLabel('Christmas music').selectOption('2');
   await page.getByRole('button', { name: 'Preview music', exact: true }).click();
-  await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2 && christmasApp.snapshot().music.state === 'running');
+  try {
+    await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2 && christmasApp.snapshot().music.state === 'running',
+      null, { polling: 50, timeout: 15000 });
+  } catch (error) {
+    console.error(name + ' audio startup: ' + JSON.stringify(await page.evaluate(() => ({
+      music: christmasApp.snapshot().music, status: document.getElementById('status').textContent,
+      visible: document.visibilityState, focused: document.hasFocus(),
+      activation: navigator.userActivation ? { active: navigator.userActivation.isActive, ever: navigator.userActivation.hasBeenActive } : null,
+    }))));
+    throw error;
+  }
   await page.locator('#preview-music').click();
   check((await page.evaluate(() => christmasApp.snapshot().music)).playing === 0, name + ' previews and stops the selected MIDI tune');
   await page.getByRole('button', { name: 'Preview my card' }).click();
   await page.locator('#editor-dialog').waitFor({ state: 'hidden' });
   check((await decodeCard(new URL(page.url()).hash)).music === 2, name + ' saves the music choice in the shared URL');
   await page.getByRole('button', { name: 'Play Silent Night', exact: true }).click();
-  await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2);
+  await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2, null, { polling: 50 });
   await page.locator('#play-music').click();
   check((await page.evaluate(() => christmasApp.snapshot().music)).playing === 0, name + ' recipient can play and stop the tune');
   const response = await page.request.get(base + 'music/silent-night.mid');
@@ -147,8 +157,8 @@ async function musicChecks(page, name, base) {
   }
   if (name === 'chromium') {
     await page.getByRole('button', { name: 'Play Silent Night', exact: true }).click();
-    await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2);
-    await page.waitForFunction(() => christmasApp.snapshot().music.playing === 0, null, { timeout: 15000 });
+    await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2, null, { polling: 50 });
+    await page.waitForFunction(() => christmasApp.snapshot().music.playing === 0, null, { polling: 50, timeout: 15000 });
     check(true, 'The short MIDI excerpt stops by itself');
   }
 }

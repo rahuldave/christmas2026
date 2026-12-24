@@ -10,7 +10,7 @@ export const sourceFiles = [
   'web/music.js', 'music/scores.json', 'tools/music.mjs', 'web/webgl-renderer.js', 'web/simple-scene.js', 'web/picture.js', 'web/style.css', 'web/icons.css', 'web/favicon.svg',
   'web/lab/index.html', 'web/lab/lab.js', 'web/lab/lab.css',
   'tools/shader-gl.mjs', 'tools/toolchain.mjs', 'tools/build.mjs', 'tools/verify.mjs', 'tools/files.mjs', 'tools/docs.mjs',
-  'tools/site.mjs', 'tools/server.mjs', 'tools/serve.mjs', 'tools/test-browser.mjs', 'tools/test-compatibility.mjs', 'tools/check-links.mjs',
-  'tests/music.test.mjs', 'tests/wasm.test.mjs', 'tests/card-codec.test.mjs', 'tests/picture.test.mjs', 'docs/_smalldocs.yml', 'docs/assets/guide.css',
+  'tools/snippets.mjs', 'tools/site.mjs', 'tools/server.mjs', 'tools/serve.mjs', 'tools/test-linux.sh', 'tools/test-browser.mjs', 'tools/test-compatibility.mjs', 'tools/check-links.mjs',
+  'tests/snippets.test.mjs', 'tests/music.test.mjs', 'tests/wasm.test.mjs', 'tests/card-codec.test.mjs', 'tests/picture.test.mjs', 'docs/_smalldocs.yml', 'docs/assets/guide.css',
   '.github/workflows/pages.yml',
 ];
