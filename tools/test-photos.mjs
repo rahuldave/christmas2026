@@ -15,7 +15,7 @@ const results = [], savedIDs = [];
 try {
   const engines = publicSite ? [['chromium', chromium], ['webkit', webkit]] : [['chromium', chromium], ['firefox', firefox], ['webkit', webkit]];
   for (const [name, engine] of engines) {
-    const browser = await engine.launch({ headless: true });
+    const browser = await engine.launch({ headless: true, ...(name === 'chromium' ? { channel: 'chromium' } : {}) });
     try {
       const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
       if (worker) await context.route('http://127.0.0.1:8787/**', async route => {
