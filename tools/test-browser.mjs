@@ -98,7 +98,7 @@ try {
     : (site = await startServer(join(root, flags.has('--web') ? 'web' : '_site'))).url;
   report.target = remote >= 0 ? base : 'local site at /christmas2026/';
   const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-  const args = process.platform === 'linux' ? ['--enable-unsafe-webgpu', '--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'] : [];
+  const args = process.platform === 'linux' ? ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader', '--use-vulkan=swiftshader', '--enable-features=Vulkan', '--disable-vulkan-surface'] : [];
   const executablePath = flags.has('--bundled-chromium') ? undefined
     : process.env.BROWSER_EXECUTABLE || (existsSync(chrome) ? chrome : undefined);
   const browserOptions = { headless: true,
@@ -111,7 +111,7 @@ try {
   page.on('console', message => { if (['warning', 'error', 'info'].includes(message.type())) console.log(`Browser ${message.type()}: ${message.text()}`); });
   await ready(page, base);
   const first = await page.evaluate(() => christmasApp.snapshot());
-  report.engines.push({ engine: 'chromium', version: browser.version(), renderer: first.renderer });
+  report.engines.push({ engine: 'chromium', version: browser.version(), renderer: first.renderer, graphics: process.platform === 'linux' ? 'SwiftShader (software)' : 'browser default' });
   await screenshot(page, 'desktop.png');
   if (flags.has('--update-preview')) {
     await page.screenshot({ path: join(root, 'web/preview.png'), clip: { x: 130, y: 390, width: 1200, height: 630 } });
@@ -303,7 +303,7 @@ try {
     }
     await context.close();
     await browser.close();
-    browser = await chromium.launch({ ...browserOptions, args: [] });
+    browser = await chromium.launch({ ...browserOptions, args: process.platform === 'linux' ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [] });
 
     const mobileContext = await browser.newContext({ ...devices['Pixel 7'], viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, reducedMotion: 'reduce' });
     const control = await mobileContext.newPage();

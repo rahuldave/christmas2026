@@ -155,9 +155,10 @@ try {
     const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
     const options = name === 'chromium' ? {
       ...(existsSync(chrome) ? { executablePath: chrome } : { channel: 'chromium' }),
-      args: process.platform === 'linux' ? ['--enable-unsafe-webgpu', '--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'] : [],
+      args: process.platform === 'linux' ? ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader', '--use-vulkan=swiftshader', '--enable-features=Vulkan', '--disable-vulkan-surface'] : [],
     } : {};
     browser = await engine.launch({ headless: true, ...options });
+    try {
     const context = await browser.newContext({ reducedMotion: 'reduce',
       ...(name === 'webkit' ? { ...devices['iPhone 11'], deviceScaleFactor: 2 } : { viewport: { width: 1000, height: 1000 } }) });
     const page = await context.newPage();
@@ -172,7 +173,14 @@ try {
     });
     await ready(page, base + hash);
     assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), card);
-    check((await page.evaluate(() => christmasApp.snapshot().renderer)) === 'webgl', name + ' keeps the real 3D scene when WebGPU is unavailable');
+    const initial = await page.evaluate(() => christmasApp.snapshot());
+    const engineResult = { engine: name, version: browser.version(), renderer: initial.renderer,
+      graphics: name === 'chromium' && process.platform === 'linux' ? 'SwiftShader (software)' : 'browser default',
+      diagnostics: initial.diagnostics, music: false,
+      device: name === 'webkit' ? 'iPhone 11 browser emulation; no physical phone' : 'desktop' };
+    report.engines.push(engineResult);
+    console.log(name + ' renderer startup: ' + JSON.stringify(engineResult));
+    check(initial.renderer === 'webgl', name + ' keeps the real 3D scene when WebGPU is unavailable: ' + JSON.stringify(initial.diagnostics));
     await compareReference(page, base, name);
     await page.screenshot({ path: join(root, 'build/compatible-' + name + '.png'), fullPage: true });
     await page.locator('[data-gift="0"]').click();
@@ -206,15 +214,19 @@ try {
       check((await failure.evaluate(() => christmasApp.snapshot().diagnostics)).some(value => value.includes('Forced adapter refusal')), 'Graphics diagnostics retain the actual startup failure');
       await failure.close();
     }
-    report.engines.push({ engine: name, version: browser.version(), renderer: 'webgl', music: true,
-      device: name === 'webkit' ? 'iPhone 11 browser emulation; no physical phone' : 'desktop' });
+    engineResult.music = true;
     console.log(name + ' passed compatible 3D and MIDI checks.');
-    await context.close(); await browser.close(); browser = null;
+    await context.close();
+    } catch (error) {
+      errors.push(name + ': ' + error.stack);
+      console.error(name + ' compatibility failure: ' + error.stack);
+    } finally { await browser.close(); browser = null; }
   }
   assert.deepEqual(errors, []);
   report.errors = errors;
   console.log('Passed ' + report.checks.length + ' compatibility and music checks.');
 } finally {
+  report.errors = errors;
   writeFileSync(join(root, 'build/compatibility-results.json'), JSON.stringify(report, null, 2) + '\n');
   await browser?.close(); await site?.close();
 }
