@@ -1,4 +1,4 @@
-import { validateCard } from './card-codec.js?v=1.2.0';
+import { validateCard, MAX_SAVED_CARD_BYTES } from './card-codec.js?v=1.2.2';
 
 export const SERVICE_URL = 'https://christmas2026.before-the-war-worker.workers.dev/';
 export const CARD_ID = /^[A-Za-z0-9_-]{22}$/;
@@ -13,7 +13,7 @@ async function responseJSON(response) {
     while (true) {
       const { done, value } = await reader.read(); if (done) break;
       size += value.byteLength;
-      if (size > 32768) throw Error('The saved card is too large.');
+      if (size > MAX_SAVED_CARD_BYTES) throw Error('The saved card is too large.');
       chunks.push(value);
     }
   } finally { await reader.cancel().catch(() => {}); }
@@ -45,7 +45,7 @@ export async function saveCard(value, { signal } = {}) {
   const card = validateCard(value);
   const result = await requestJSON('cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(card) }, signal);
   if (!CARD_ID.test(result.id)) throw Error('The card service returned an invalid link.');
-  const url = new URL(location.href); url.search = ''; url.hash = 'c=' + result.id;
+  const url = new URL(location.href); url.search = '?v=2'; url.hash = 'c=' + result.id;
   return url.href;
 }
 

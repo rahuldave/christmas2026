@@ -1,6 +1,6 @@
 # A little Christmas
 
-A little Christmas is a snow globe card that you can send with a short link. Turn the globe, shake the snow, and open three presents. Each present holds a personal message and an optional 128 by 128 pixel photo in four gray shades.
+A little Christmas is a snow globe card that you can send with a short link. Turn the globe, shake the snow, and open three presents. Each present holds a personal message and an optional photo in 256 gray shades. Photos keep their proportions and shrink to a long side of at most 512 pixels.
 
 The presents begin with stock pictures of a winter cabin, hot chocolate, and a snowy Christmas tree. Open them to try the photo effects before making your card. Upload your own picture to replace a stock photo, or choose **Use stock photo** to restore it. The [photo guide](docs/photos.md) gives the credits and explains the functions that choose and draw each photo beside their code.
 
@@ -50,13 +50,15 @@ The verification command runs Blood tests, checks and lint. It builds and execut
 
 **Make your own** starts with default names, messages, and scene settings. It clears the current card link from the address bar before opening the editor. Cancelling leaves that fresh card open. To keep and revise the card already open, choose **Edit this card** in the footer.
 
-The browser makes a small copy of each photo in four gray shades. Preview does not upload it. The original photo stays on your device, and the small copy contains no camera information or original file name. A photo card stays in the current page until you share it, so reloading before then loses the draft.
+The browser keeps the whole photo and its proportions while making the smaller gray copy. It does not enlarge a small original. Preview does not upload it. The original photo stays on your device, and the small copy contains no camera information or original file name. A photo card stays in the current page until you share it, so reloading before then loses the draft.
 
 **Share this card** sends the complete card to a Cloudflare Worker, a small server program. It stores the card in a private bucket in R2, Cloudflare's file storage, and returns a short link.
 
+A card can hold up to three photos. With ordinary text, 1 GB (one billion bytes) holds about 1,250 cards with three 4:3 photos, or 950 with three square photos. The 1152 KiB record cap and total limit of 2,500 saves bound card files to about 2.95 GB. A KiB is 1,024 bytes. Unchanged stock pictures stay bundled with the app; changing one of their shapes stores a copy.
+
 Open a present to tilt its photo, wrap it around a bubble, or turn it into a swirl. All shapes use the same small image. The [photo guide](docs/photos.md) explains the code, local server, storage limits, and deployment commands.
 
-Older links that contain the card's words still work. When the saving service is unavailable, cards without photos can use that longer link format. No recipient account is needed.
+Older links that contain the card's words still work. When the saving service is unavailable, cards using only unchanged stock pictures can use that longer link format. No recipient account is needed.
 
 Music is off by default. You can preview a short **Jingle Bells** or **Silent Night** excerpt while editing. The recipient chooses **Play** to listen; music never starts by itself. The [music guide](docs/music.md) identifies the old printed scores and explains the MIDI files.
 

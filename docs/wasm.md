@@ -370,11 +370,11 @@ pub fn snow_point(handle: u64, i: u32, mut out: [f32]) -> bool {
 
 <!-- SOURCE: web/blood.js -->
 ```javascript
-import { validateCard, MAX_CARD_BYTES } from './card-codec.js?v=1.2.0';
+import { validateCard, MAX_CARD_BYTES } from './card-codec.js?v=1.2.2';
 
 export async function openBlood({ bytes, reduced = false } = {}) {
   if (!bytes) {
-    const response = await fetch(new URL('app.wasm?v=1.2.0', import.meta.url));
+    const response = await fetch(new URL('app.wasm?v=1.2.2', import.meta.url));
     if (!response.ok) throw Error('The card could not load. Please try again.');
     bytes = await response.arrayBuffer();
   }

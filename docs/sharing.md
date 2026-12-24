@@ -212,9 +212,10 @@ The excerpts above come from these files. Each listing below is the whole file u
 
 <!-- SOURCE: web/card-codec.js -->
 ```javascript
-import { validatePhotos } from './photo-data.js?v=1.2.0';
+import { validatePhotos } from './photo-data.js?v=1.2.2';
 
 export const MAX_CARD_BYTES = 8192;
+export const MAX_SAVED_CARD_BYTES = 1179648;
 export const MAX_HASH_CHARS = 8000;
 export const TEXT_LIMITS = Object.freeze({ recipient: 64, sender: 64, greeting: 280, memory: 240, thanks: 240, wish: 240 });
 

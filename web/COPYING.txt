@@ -50,7 +50,7 @@ SOFTWARE.
 Stock photographs
 -----------------
 The three bundled stock photos are adapted from photographs on Unsplash.
-They were centre-cropped to 128 by 128 pixels and reduced to four gray shades.
+They keep their original proportions, with 512 pixels on the long edge and 256 gray shades.
 Their photographic content is used under the Unsplash License, not the MIT
 license for this project's code.
 License: https://unsplash.com/license

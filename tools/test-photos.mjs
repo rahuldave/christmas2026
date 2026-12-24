@@ -40,12 +40,69 @@ try {
         }
         await page.getByRole('button', { name: 'Back to the globe' }).click();
       }
-      const fixture = Buffer.from(await page.evaluate(() => {
-        const c = document.createElement('canvas'); c.width = 256; c.height = 180;
-        const x = c.getContext('2d'); x.fillStyle = '#eee'; x.fillRect(0, 0, 256, 180);
-        x.fillStyle = '#444'; x.fillRect(34, 20, 170, 140); x.fillStyle = '#fff'; x.font = '54px serif'; x.fillText('2026', 50, 110);
-        return c.toDataURL('image/png').split(',')[1];
-      }), 'base64');
+      const fixtures = [];
+      for (const [width, height] of [[1200, 900], [900, 1200], [900, 900]]) {
+        fixtures.push(Buffer.from(await page.evaluate(({ width, height }) => {
+          const c = document.createElement('canvas'); c.width = width; c.height = height;
+          const x = c.getContext('2d'); x.fillStyle = '#bbb'; x.fillRect(0, 0, width, height);
+          x.fillStyle = '#000'; x.fillRect(0, 0, width / 5, height);
+          x.fillStyle = '#fff'; x.fillRect(width * .8, 0, width / 5, height);
+          x.fillStyle = '#333'; x.font = Math.round(width / 7) + 'px serif'; x.fillText('2026', width / 4, height / 2);
+          return c.toDataURL('image/png').split(',')[1];
+        }, { width, height }), 'base64'));
+      }
+      const sizing = await page.evaluate(async () => {
+        const { readPhoto } = await import('./photos.js?v=1.2.2');
+        const { unpackPhoto } = await import('./photo-data.js?v=1.2.2');
+        const results = [];
+        for (const [width, height] of [[1600, 900], [900, 1600], [6000, 1000], [80, 60], [1, 400], [400, 1], [1, 1]]) {
+          const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+          const ctx = canvas.getContext('2d'); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, width / 3, height);
+          const blob = await new Promise(resolve => canvas.toBlob(resolve));
+          const photo = await readPhoto(new File([blob], 'shape.png', { type: 'image/png' }));
+          const pixels = unpackPhoto(photo);
+          results.push({ width: photo.width, height: photo.height, first: pixels[0], last: pixels.at(-1) });
+        }
+        return results;
+      });
+      assert.deepEqual(sizing.map(({ width, height }) => [width, height]), [[512, 288], [288, 512], [512, 85], [80, 60], [1, 400], [400, 1], [1, 1]]);
+      for (const item of sizing.slice(0, 4)) { assert.equal(item.first, 0); assert.equal(item.last, 255); }
+      const framing = await page.evaluate(async () => {
+        const { createPhotoView } = await import('./photos.js?v=1.2.2');
+        const { packGrayPhoto } = await import('./photo-data.js?v=1.2.2');
+        const root = document.createElement('div');
+        root.style.cssText = 'position:fixed;left:0;top:0;width:308px;z-index:-1';
+        root.innerHTML = '<canvas style="width:100%;height:210px"></canvas><input type="range" min="-180" max="180"><select><option>relief</option><option>bubble</option><option>swirl</option></select>';
+        document.body.append(root);
+        const viewer = createPhotoView(root), canvas = root.querySelector('canvas'), select = root.querySelector('select'), turn = root.querySelector('input');
+        const data = packGrayPhoto(new Uint8Array(262144).fill(64), 512, 512), results = [];
+        try {
+          for (const shape of ['relief', 'bubble', 'swirl']) {
+            viewer.setPhoto({ data, width: 512, height: 512, shape });
+            for (const angle of [-180, -90, -45, 0, 45, 90, 180]) {
+              turn.value = angle; turn.dispatchEvent(new Event('input'));
+              await new Promise(requestAnimationFrame);
+              const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+              const background = i => pixels[i * 4] === 233 && pixels[i * 4 + 1] === 225 && pixels[i * 4 + 2] === 207;
+              let clipped = false;
+              for (let x = 0; x < canvas.width; x++) if (!background(x) || !background((canvas.height - 1) * canvas.width + x)) clipped = true;
+              for (let y = 0; y < canvas.height; y++) if (!background(y * canvas.width) || !background(y * canvas.width + canvas.width - 1)) clipped = true;
+              let seams = false;
+              if (shape === 'relief' && angle === 0) {
+                for (let y = Math.floor(canvas.height * .45); y < canvas.height * .55; y++) {
+                  for (let x = Math.floor(canvas.width * .45); x < canvas.width * .55; x++) {
+                    const at = (y * canvas.width + x) * 4;
+                    if ([0, 1, 2].some(channel => Math.abs(pixels[at + channel] - 64) > 1)) seams = true;
+                  }
+                }
+              }
+              results.push({ shape, angle, clipped, seams });
+            }
+          }
+        } finally { viewer.destroy(); root.remove(); }
+        return results;
+      });
+      assert.deepEqual(framing.filter(frame => frame.clipped || frame.seams), [], 'Turning must keep the photo inside its frame, without grid lines across a flat picture.');
       await page.locator('#edit-card').click();
       await page.locator('[name=recipient]').fill('A photo friend');
       await page.locator('[name=memory]').fill('Our tiny winter picture.');
@@ -60,13 +117,13 @@ try {
             await new Promise(resolve => { window.releasePhotoDecode = () => { HTMLImageElement.prototype.decode = original; resolve(); }; });
           };
         });
-        await box.locator('input').setInputFiles({ name: 'winter.png', mimeType: 'image/png', buffer: fixture });
+        await box.locator('input').setInputFiles({ name: 'winter.png', mimeType: 'image/png', buffer: fixtures[i] });
         if (i === 0) {
           await page.waitForFunction(() => typeof window.releasePhotoDecode === 'function');
           await box.locator('select').selectOption('bubble');
           await page.evaluate(() => window.releasePhotoDecode());
         }
-        await box.locator('[data-photo-status]').filter({ hasText: '4 KiB' }).waitFor();
+        await box.locator('[data-photo-status]').filter({ hasText: '256 gray shades' }).waitFor();
         await page.waitForFunction(({ i, before }) => document.querySelectorAll('[data-photo-editor] canvas')[i].toDataURL() !== before, { i, before: beforePhoto });
         if (i === 0) assert.equal(await box.locator('select').inputValue(), 'bubble');
         await box.locator('select').selectOption(['relief', 'bubble', 'swirl'][i]);
@@ -77,7 +134,11 @@ try {
       assert.equal(new URL(page.url()).hash, '');
       const expected = await page.evaluate(() => window.christmasApp.snapshot().card);
       assert.equal(expected.photos.length, 3);
-      assert.equal(expected.photos[0].data.length, 5462);
+      assert.deepEqual(expected.photos.map(({ width, height }) => [width, height]), [[512, 384], [384, 512], [512, 512]]);
+      assert.deepEqual(await page.evaluate(async photos => {
+        const { unpackPhoto } = await import('./photo-data.js?v=1.2.2');
+        return photos.map(photo => { const pixels = unpackPhoto(photo); return [pixels[0], pixels[photo.width - 1]]; });
+      }, expected.photos), [[0, 255], [0, 255], [0, 255]]);
       for (let i = 0; i < 3; i++) {
         await page.locator(`[data-gift="${i}"]`).click();
         await page.locator('#gift-photo canvas[data-photo-ready="true"]').waitFor();
@@ -174,7 +235,7 @@ try {
         } finally { releaseRead(); await loading.close(); }
       }
       assert.equal(errors.length, 0, errors.join('\n'));
-      results.push({ engine: name, checks: ['three default stock photos with credits', 'personal photo replacement', 'shape choice survives photo loading', 'restore stock photo', 'local crop and packing', 'three photo shapes', 'keyboard rotation', 'phone layout',
+      results.push({ engine: name, checks: ['three default stock photos with credits', 'personal photo replacement', 'shape choice survives photo loading', 'restore stock photo', 'portrait, landscape, square and panorama without cropping', 'small originals and one-pixel edges', '256-shade packing', 'three photo shapes', 'no clipping at extreme turns or gaps between triangles', 'keyboard rotation', 'phone layout',
         'upload only on Share', 'short link', 'recipient restores photos and music choice', 'immutable sent card', 'remove photo', 'fresh-card reset', 'reload', 'service failure preserves photos and URL',
         ...(publicSite ? [] : ['fresh card cancels an initial read', 'reset cancels a save', 'old save cannot unlock a newer save'])], linkCharacters: link.length });
       await context.close();

@@ -1,7 +1,7 @@
-import { validateCard } from '../web/card-codec.js';
+import { validateCard, MAX_SAVED_CARD_BYTES } from '../web/card-codec.js';
 import { DurableObject } from 'cloudflare:workers';
 
-const MAX_SAVED_BYTES = 32768;
+const MAX_SAVED_BYTES = MAX_SAVED_CARD_BYTES;
 const ID = /^[A-Za-z0-9_-]{22}$/;
 
 async function readBody(request) {
@@ -11,7 +11,7 @@ async function readBody(request) {
     while (true) {
       const { done, value } = await reader.read(); if (done) break;
       count += value.byteLength;
-      if (count > MAX_SAVED_BYTES) throw Error('The saved card must be smaller than 32 KiB.');
+      if (count > MAX_SAVED_BYTES) throw Error('The saved card must fit within 1152 KiB.');
       chunks.push(value);
     }
   } finally { await reader.cancel().catch(() => {}); }
@@ -32,7 +32,7 @@ export default {
     const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers });
     if (origin && !cors) return json({ error: 'Open the Christmas card site to use this service.' }, 403);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
-    if (url.pathname === '/health' && request.method === 'GET') return json({ ok: true, version: '1.2.0' });
+    if (url.pathname === '/health' && request.method === 'GET') return json({ ok: true, version: '1.2.2' });
     const match = /^\/cards\/([^/]+)$/.exec(url.pathname);
     if (request.method === 'GET' && match && ID.test(match[1])) {
       if (!(await env.READ_LIMIT.limit({ key: 'reads' })).success) return json({ error: 'Too many card requests. Please try again in a minute.' }, 429);
@@ -74,7 +74,7 @@ export class CardQuota extends DurableObject {
     const error = this.storage.transactionSync(() => {
       const row = this.storage.sql.exec('SELECT day, today, total FROM quota WHERE id = 1').toArray()[0];
       const today = row?.day === day ? row.today : 0, total = row?.total || 0;
-      if (total >= 10000) return 'Card storage is full. Please contact the site owner.';
+      if (total >= 2500) return 'Card storage is full. Please contact the site owner.';
       if (today >= 100) return 'Today\'s saving limit has been reached. Please try again tomorrow.';
       this.storage.sql.exec('INSERT OR REPLACE INTO quota (id, day, today, total) VALUES (1, ?, ?, ?)', day, today + 1, total + 1);
       return null;

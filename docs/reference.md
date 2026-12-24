@@ -21,8 +21,8 @@ Every code chapter shows short excerpts beside its explanations. Complete source
 | `web/app.js` | Connects the editor, messages, and buttons | [Page](page.md) |
 | `web/card-codec.js` | Checks values and writes or reads a card link | [Sharing](sharing.md) |
 | `web/stock-photos.js` | Supplies three stock photos and their credits; chooses each present's photo | [Stock photo functions](photos.md#choose-the-photo-for-a-present) |
-| `web/photo-data.js` | Packs, reads, and validates the small photos | [Photo data](photos.md#make-the-small-copy) |
-| `web/photos.js` | Crops photos, makes previews, and draws their shapes | [Photo views](photos.md#turn-the-photo-into-a-shape) |
+| `web/photo-data.js` | Fits photo dimensions, packs gray pixels, and checks the saved format | [Photo data](photos.md#make-the-small-copy) |
+| `web/photos.js` | Shrinks whole photos without cropping, makes previews, and draws their shapes | [Photo views](photos.md#turn-the-photo-into-a-shape) |
 | `web/card-service.js` | Saves and loads complete cards through the service | [Short links](photos.md#save-the-card-under-a-short-id) |
 | `worker/index.js` | Stores cards and enforces shared save limits | [Card service](photos.md#save-the-card-under-a-short-id) |
 | `worker/wrangler.jsonc` | Configures the service, storage, and request limits | [Service setup](photos.md#run-and-deploy-your-own-service) |
@@ -144,13 +144,13 @@ The Worker development tools require Node.js 22.19.0 or newer. The package recor
 | `tools/verify.mjs` | Run all checks and save the report | [Tests](tests.md) |
 | `tools/test-browser.mjs` | Test the page, input, sharing, and pictures | [Tests](tests.md) |
 | `tools/test-compatibility.mjs` | Compare 3D pictures and test music in three engines | [Compatibility tests](tests.md#compare-the-3d-paths-and-test-music) |
-| `tools/test-photos.mjs` | Check photo preview, saving, recipients, reset, and failures | [Photo tests](tests.md#test-photos-and-saved-cards) |
+| `tools/test-photos.mjs` | Check photo ratios, full edges, shape framing, sharing, reset, and failures | [Photo tests](tests.md#test-photos-and-saved-cards) |
 | `tools/worker-runtime.mjs` | Run a local Worker with storage for tests | [Service tests](tests.md#test-photos-and-saved-cards) |
 | `model_tests.blood` | Test Blood behaviour and boundary values | [Tests](tests.md) |
 | `tests/wasm.test.mjs` | Execute the compiled module | [Tests](tests.md) |
 | `tests/card-codec.test.mjs` | Check link formats and text validation | [Tests](tests.md) |
-| `tests/photos.test.mjs` | Check packed photos and the browser wrapper around Wasm | [Photo tests](tests.md#test-photos-and-saved-cards) |
-| `tests/worker.test.mjs` | Check stored cards, refused requests, and concurrent saves | [Service tests](tests.md#test-photos-and-saved-cards) |
+| `tests/photos.test.mjs` | Check dimensions, gray pixels, and photos beside the Wasm model | [Photo tests](tests.md#test-photos-and-saved-cards) |
+| `tests/worker.test.mjs` | Check maximum photo records, refused requests, and concurrent saves | [Service tests](tests.md#test-photos-and-saved-cards) |
 | `tests/picture.test.mjs` | Check line breaks and combined characters | [Tests](tests.md) |
 | `tests/music.test.mjs` | Check MIDI notes, timing, and damaged input | [Tests](tests.md) |
 | `tests/snippets.test.mjs` | Check that stale teaching excerpts fail | [Guide tests](tests.md#check-the-guide-and-publishing-inputs) |
@@ -259,7 +259,7 @@ Lock {
 ```json
 {
   "name": "christmas2026",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "private": true,
   "type": "module",
   "scripts": {

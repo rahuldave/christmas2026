@@ -192,23 +192,73 @@ Old links must remain readable and silent:
 
 Other checks keep HTML-shaped messages as text, preserve the first sent link after later edits, and retain the selected tune in new links.
 
+
 ## Test photos and saved cards
 
-`tests/photos.test.mjs` checks the 128 by 128 photo format. This test packs known shades and reads them back:
+`tests/photos.test.mjs` checks that photos keep their proportions without cropping or enlarging a small original:
 
 <!-- SNIPPET: tests/photos.test.mjs -->
 ```javascript
-  assert.equal(PHOTO_BYTES, 4096);
-  assert.equal(photo.data.length, 5462);
-  assert.deepEqual(unpackPhoto(photo.data), levels);
+test('the resize fits portrait, landscape, square, and narrow photos without enlarging them', () => {
+  assert.equal(MAX_PHOTO_SIDE, 512);
+  for (const [input, output] of [
+    [[4000, 3000], [512, 384]], [[3000, 4000], [384, 512]],
+    [[4000, 4000], [512, 512]], [[6000, 2000], [512, 171]],
+    [[1, 4000], [1, 512]], [[4000, 1], [512, 1]], [[80, 60], [80, 60]], [[1, 1], [1, 1]],
+  ]) assert.deepEqual(Object.values(fitPhoto(...input)), output);
+  for (const input of [[0, 100], [-1, 10], [1.5, 4], [NaN, 4], [4, Infinity]]) assert.throws(() => fitPhoto(...input), /size/);
+});
 ```
 <!-- END SNIPPET: tests/photos.test.mjs -->
 
-The bytes and text lengths must match the format exactly. Other cases reject damaged data, unsupported shapes, and the wrong number of photo slots. A slot is one place in the three-item photo array; `null` means that present has no photo.
+The cases include portraits, landscapes, squares, very narrow images, and a one-pixel image. The expected dimensions show both the 512-pixel maximum and whole-pixel rounding.
 
-The wrapper test loads the compiled Wasm, saves words with photos, and checks the joined card. Reset must clear the card's `photos` entries and restore Blood's defaults. The default stock pictures remain available from the app. The older URL writer must reject a card with `photos` entries instead of silently omitting their images.
+Another test writes every gray shade, then reads the bytes back:
 
-`tests/worker.test.mjs` uses the Worker code with local R2 storage and the SQLite counter. It saves and retrieves a complete card, checks that a later edit gets another ID, and rejects invalid requests before they create files. One test asks for 110 reservations together:
+<!-- SNIPPET: tests/photos.test.mjs -->
+```javascript
+test('one byte per pixel preserves all 256 gray shades at each supported shape', () => {
+  for (const [width, height] of [[512, 384], [384, 512], [512, 512], [512, 1], [1, 512], [1, 1], [31, 23]]) {
+    const pixels = Uint8Array.from({ length: width * height }, (_, i) => i % 256);
+    const data = packGrayPhoto(pixels, width, height);
+    assert.equal(data.length, Math.ceil(width * height * 4 / 3));
+    assert.deepEqual(unpackPhoto({ data, width, height }), pixels);
+  }
+  assert.throws(() => packGrayPhoto([0], 512, 384), /match/);
+  assert.throws(() => packGrayPhoto(Array(512 * 384).fill(256), 512, 384), /shade/);
+  assert.throws(() => packGrayPhoto([NaN], 1, 1), /shade/);
+});
+```
+<!-- END SNIPPET: tests/photos.test.mjs -->
+
+There is one photo format with explicit dimensions. The bytes and encoded text must have the exact expected lengths. Other cases reject damaged data, unsupported shapes, invalid dimensions, and the wrong number of photo positions. `null` in one of the three positions means that present uses its stock picture.
+
+The wrapper test loads compiled Wasm, saves words with photos, and reads the joined card. Reset must clear the card's `photos` entries and restore Blood's defaults. Bundled stock pictures remain available. The older text-only URL writer must reject a photo card instead of silently omitting its images.
+
+`tests/worker.test.mjs` uses the Worker with local R2 storage and the shared SQLite counter. It saves and retrieves a complete card, gives a later edit another ID, and rejects invalid requests before they create files.
+
+The largest photo case uses three 512 by 512 images and maximum-length Unicode text:
+
+<!-- SNIPPET: tests/worker.test.mjs -->
+```javascript
+    await t.test('three full-grayscale photos and maximum text fit the bounded saved format', async () => {
+      const data = packGrayPhoto(Uint8Array.from({ length: 262144 }, (_, i) => i % 256), 512, 512);
+      const larger = { ...card, recipient: '🙂'.repeat(64), sender: '🙂'.repeat(64), greeting: '🙂'.repeat(280),
+        memory: '🙂'.repeat(240), thanks: '🙂'.repeat(240), wish: '🙂'.repeat(240),
+        photos: ['relief', 'bubble', 'swirl'].map(shape => ({ data, width: 512, height: 512, shape })) };
+      const bytes = new TextEncoder().encode(JSON.stringify(larger)).length;
+      assert.ok(bytes > 1048576 && bytes < MAX_SAVED_CARD_BYTES);
+      const response = await send(larger); assert.equal(response.status, 201);
+      const { id } = await response.json();
+      const opened = await worker.dispatchFetch('https://card.test/cards/' + id);
+      const body = await opened.text(); assert.ok(new TextEncoder().encode(body).length <= MAX_SAVED_CARD_BYTES);
+      assert.deepEqual(JSON.parse(body).card, larger);
+```
+<!-- END SNIPPET: tests/worker.test.mjs -->
+
+The server must accept that card, return it unchanged, and keep the saved record within the 1152 KiB limit.
+
+A separate test asks for 110 reservations together:
 
 <!-- SNIPPET: tests/worker.test.mjs -->
 ```javascript
@@ -218,11 +268,27 @@ The wrapper test loads the compiled Wasm, saves words with photos, and checks th
 ```
 <!-- END SNIPPET: tests/worker.test.mjs -->
 
-Status 204 means the counter accepted a reservation. Status 429 means it refused one. The test requires 100 accepted requests and ten refusals. Simultaneous requests cannot each assume a slot remains. The check exercises the shared daily counter rather than only the page's button state.
+Status 204 means the counter accepted a reservation. Status 429 means it refused one. The test requires 100 accepted requests and ten refusals. Simultaneous requests cannot each assume space remains. The check exercises the shared daily counter rather than only the page's button state.
 
-`tools/worker-runtime.mjs` combines the Worker modules with esbuild and starts them in Miniflare, the local Worker runtime. It supplies the R2 bucket, SQLite counter, and request limits. The tests close that runtime when they finish.
+`tools/worker-runtime.mjs` combines the Worker modules with esbuild and starts Miniflare, the local Worker runtime. It supplies R2 storage, the SQLite counter, and request limits. The tests close that runtime when they finish.
 
-`tools/test-photos.mjs` operates the sender and recipient pages in Chromium, Firefox, and WebKit. Its photo is a generated test pattern, not a personal image. It checks that preview creates no stored card, then saves a short link and opens it in another page:
+`tools/test-photos.mjs` operates sender and recipient pages in Chromium, Firefox, and WebKit. It uses generated patterns rather than personal images. The loader checks portrait, landscape, panorama, small, and one-pixel inputs.
+
+The browser tests then share a landscape, portrait, and square together. A black strip on the left and white strip on the right must survive:
+
+<!-- SNIPPET: tools/test-photos.mjs -->
+```javascript
+      assert.deepEqual(expected.photos.map(({ width, height }) => [width, height]), [[512, 384], [384, 512], [512, 512]]);
+      assert.deepEqual(await page.evaluate(async photos => {
+        const { unpackPhoto } = await import('./photo-data.js?v=1.2.2');
+        return photos.map(photo => { const pixels = unpackPhoto(photo); return [pixels[0], pixels[photo.width - 1]]; });
+      }, expected.photos), [[0, 255], [0, 255], [0, 255]]);
+```
+<!-- END SNIPPET: tools/test-photos.mjs -->
+
+The received dimensions and edge values must match the sender's. The check catches cropping that would remove those strips.
+
+Preview must create no stored card. After sharing, a fresh recipient reads the complete saved card:
 
 <!-- SNIPPET: tools/test-photos.mjs -->
 ```javascript
@@ -233,9 +299,53 @@ Status 204 means the counter accepted a reservation. Status 429 means it refused
 ```
 <!-- END SNIPPET: tools/test-photos.mjs -->
 
-The recipient must get the complete card, with closed presents and music stopped. The suite also turns all photo shapes, restores a stock photo, resets to a fresh card, and reloads a saved card. If the saving service fails, the existing photos and address must remain intact and Share must become usable again.
+The recipient starts with closed presents and music stopped. The suite also turns each shape, restores a stock photo, resets to a fresh card, and reloads a saved card.
 
-The timing checks hold an incoming card response while **Make your own** starts a fresh card. A separate check holds two save responses and releases the older one first:
+The framing check draws a maximum-size square in each shape at seven angles, including both edge-on views:
+
+<!-- SNIPPET: tools/test-photos.mjs -->
+```javascript
+          for (const shape of ['relief', 'bubble', 'swirl']) {
+            viewer.setPhoto({ data, width: 512, height: 512, shape });
+            for (const angle of [-180, -90, -45, 0, 45, 90, 180]) {
+              turn.value = angle; turn.dispatchEvent(new Event('input'));
+              await new Promise(requestAnimationFrame);
+              const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+              const background = i => pixels[i * 4] === 233 && pixels[i * 4 + 1] === 225 && pixels[i * 4 + 2] === 207;
+              let clipped = false;
+              for (let x = 0; x < canvas.width; x++) if (!background(x) || !background((canvas.height - 1) * canvas.width + x)) clipped = true;
+              for (let y = 0; y < canvas.height; y++) if (!background(y * canvas.width) || !background(y * canvas.width + canvas.width - 1)) clipped = true;
+```
+<!-- END SNIPPET: tools/test-photos.mjs -->
+
+The outer rows and columns must contain only the background colour. Photo pixels there set `clipped` to true.
+
+The front-facing flat picture also checks the middle for lines between triangle pieces:
+
+<!-- SNIPPET: tools/test-photos.mjs -->
+```javascript
+              let seams = false;
+              if (shape === 'relief' && angle === 0) {
+                for (let y = Math.floor(canvas.height * .45); y < canvas.height * .55; y++) {
+                  for (let x = Math.floor(canvas.width * .45); x < canvas.width * .55; x++) {
+                    const at = (y * canvas.width + x) * 4;
+                    if ([0, 1, 2].some(channel => Math.abs(pixels[at + channel] - 64) > 1)) seams = true;
+                  }
+                }
+              }
+              results.push({ shape, angle, clipped, seams });
+```
+<!-- END SNIPPET: tools/test-photos.mjs -->
+
+That photo has the same gray value everywhere. A middle pixel more than one shade away from 64 sets `seams` to true. Both checks must stay false:
+
+<!-- SNIPPET: tools/test-photos.mjs -->
+```javascript
+      assert.deepEqual(framing.filter(frame => frame.clipped || frame.seams), [], 'Turning must keep the photo inside its frame, without grid lines across a flat picture.');
+```
+<!-- END SNIPPET: tools/test-photos.mjs -->
+
+If saving fails, the existing photos and address must remain intact, and Share must become usable again. Timing checks hold an incoming response while **Make your own** starts a fresh card. Another check holds two save responses and releases the older one first:
 
 <!-- SNIPPET: tools/test-photos.mjs -->
 ```javascript
@@ -245,9 +355,16 @@ releaseNew(); await loading.locator('#share-dialog[open]').waitFor();
 ```
 <!-- END SNIPPET: tools/test-photos.mjs -->
 
-Share must stay disabled while the newer save is pending. The old response must not restore a previous card, replace its address, or enable that button. These checks use controlled local responses instead of consuming public save slots.
+Share must stay disabled while the newer save is pending. An old response must not restore a previous card, replace its address, or enable the button. These checks use controlled local responses instead of consuming public save slots.
 
-Run the local photo checks with `node --test tests/photos.test.mjs tests/worker.test.mjs` and `node tools/test-photos.mjs`. The local browser run covers all three engines. The public smoke run uses Chromium and WebKit to stay within the production save rate. Those tests check browser behaviour, not a physical phone.
+Run the local checks from the project root:
+
+```sh
+node --test tests/photos.test.mjs tests/worker.test.mjs
+node tools/test-photos.mjs
+```
+
+The local browser run covers all three engines. The public smoke run uses Chromium and WebKit to stay within the production save rate. These tests check browser behaviour, not a physical phone.
 
 ## Test picture text layout
 
@@ -2066,19 +2183,20 @@ try {
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { packPhoto, unpackPhoto, validatePhotos, PHOTO_BYTES } from '../web/photo-data.js';
+import { fitPhoto, packGrayPhoto, unpackPhoto, validatePhotos, MAX_PHOTO_SIDE } from '../web/photo-data.js';
 import { validateCard, encodeCard } from '../web/card-codec.js';
 import { openBlood } from '../web/blood.js';
 import { STOCK_PHOTOS, giftPhoto } from '../web/stock-photos.js';
 
-const levels = Uint8Array.from({ length: 128 * 128 }, (_, i) => i % 4);
-const photo = { data: packPhoto(levels), shape: 'relief' };
+const pixels = Uint8Array.from({ length: 512 * 384 }, (_, i) => i % 256);
+const photo = { data: packGrayPhoto(pixels, 512, 384), width: 512, height: 384, shape: 'relief' };
 
-test('three licensed stock photos fill empty presents and personal photos take priority', () => {
+test('three licensed stock photos keep their portrait shape and fill empty presents', () => {
   assert.equal(STOCK_PHOTOS.length, 3);
   assert.equal(new Set(STOCK_PHOTOS.map(photo => photo.data)).size, 3);
   STOCK_PHOTOS.forEach((stock, i) => {
-    assert.equal(unpackPhoto(stock.data).length, 16384);
+    assert.deepEqual([stock.width, stock.height], [341, 512]);
+    assert.equal(unpackPhoto(stock).length, stock.width * stock.height);
     assert.ok(Object.isFrozen(stock));
     assert.match(stock.url, /^https:\/\/unsplash\.com\/photos\//);
     assert.ok(stock.artist && stock.title);
@@ -2089,21 +2207,41 @@ test('three licensed stock photos fill empty presents and personal photos take p
   assert.equal(giftPhoto([photo, null, null], 1), STOCK_PHOTOS[1]);
 });
 
-test('128 by 128 photos use exactly two bits per pixel and round trip', () => {
-  assert.equal(PHOTO_BYTES, 4096);
-  assert.equal(photo.data.length, 5462);
-  assert.deepEqual(unpackPhoto(photo.data), levels);
-  assert.throws(() => packPhoto(new Uint8Array(128)), /128/);
-  assert.throws(() => packPhoto(new Uint8Array(16384).fill(4)), /shade/);
+test('the resize fits portrait, landscape, square, and narrow photos without enlarging them', () => {
+  assert.equal(MAX_PHOTO_SIDE, 512);
+  for (const [input, output] of [
+    [[4000, 3000], [512, 384]], [[3000, 4000], [384, 512]],
+    [[4000, 4000], [512, 512]], [[6000, 2000], [512, 171]],
+    [[1, 4000], [1, 512]], [[4000, 1], [512, 1]], [[80, 60], [80, 60]], [[1, 1], [1, 1]],
+  ]) assert.deepEqual(Object.values(fitPhoto(...input)), output);
+  for (const input of [[0, 100], [-1, 10], [1.5, 4], [NaN, 4], [4, Infinity]]) assert.throws(() => fitPhoto(...input), /size/);
 });
-test('photo validation rejects partial, noncanonical, oversized, and unknown data', () => {
-  for (const data of ['', photo.data + 'A', photo.data.slice(1), photo.data.slice(0, -1) + 'B', photo.data.replace(/./, '!')]) {
-    assert.throws(() => validatePhotos([{ data, shape: 'relief' }, null, null]));
+
+test('one byte per pixel preserves all 256 gray shades at each supported shape', () => {
+  for (const [width, height] of [[512, 384], [384, 512], [512, 512], [512, 1], [1, 512], [1, 1], [31, 23]]) {
+    const pixels = Uint8Array.from({ length: width * height }, (_, i) => i % 256);
+    const data = packGrayPhoto(pixels, width, height);
+    assert.equal(data.length, Math.ceil(width * height * 4 / 3));
+    assert.deepEqual(unpackPhoto({ data, width, height }), pixels);
   }
-  assert.throws(() => validatePhotos([photo]), /three/);
-  assert.throws(() => validatePhotos([{ ...photo, shape: 'script' }, null, null]), /shape/);
-  assert.equal(validatePhotos([null, null, null]), undefined);
+  assert.throws(() => packGrayPhoto([0], 512, 384), /match/);
+  assert.throws(() => packGrayPhoto(Array(512 * 384).fill(256), 512, 384), /shade/);
+  assert.throws(() => packGrayPhoto([NaN], 1, 1), /shade/);
 });
+
+test('photo validation bounds dimensions, requires exact pixels, and strips metadata', () => {
+  for (const changed of [
+    { data: '' }, { data: photo.data + 'A' }, { data: photo.data.slice(1) },
+    { data: photo.data.replace(/./, '!') }, { width: 513 }, { height: 0 }, { width: 1.5 },
+    { width: '512' }, { width: undefined }, { height: undefined }, { shape: 'script' },
+  ]) assert.throws(() => validatePhotos([{ ...photo, ...changed }, null, null]));
+  assert.throws(() => unpackPhoto({ width: 1, height: 1, data: 'AB' }), /invalid/);
+  assert.throws(() => unpackPhoto({ width: 2, height: 1, data: 'AAB' }), /invalid/);
+  assert.throws(() => validatePhotos([photo]), /three/);
+  assert.equal(validatePhotos([null, null, null]), undefined);
+  assert.deepEqual(validatePhotos([{ ...photo, filename: 'private.jpg', gps: 'private' }, null, null]), [photo, null, null]);
+});
+
 test('Wasm keeps the words while its browser wrapper retains and resets photos', async () => {
   const core = await openBlood({ bytes: readFileSync(new URL('../web/app.wasm', import.meta.url)) });
   try {
@@ -2132,13 +2270,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { workerRuntime } from '../tools/worker-runtime.mjs';
-import { packPhoto } from '../web/photo-data.js';
+import { packGrayPhoto } from '../web/photo-data.js';
+import { MAX_SAVED_CARD_BYTES } from '../web/card-codec.js';
 import { openBlood } from '../web/blood.js';
 
 test('saved cards work through the actual Worker, R2, and SQLite quota runtime', async t => {
   const worker = await workerRuntime();
   const core = await openBlood({ bytes: readFileSync(new URL('../web/app.wasm', import.meta.url)) });
-  const card = { ...core.card, photos: [{ data: packPhoto(new Uint8Array(16384).fill(2)), shape: 'bubble' }, null, null] };
+  const card = { ...core.card, photos: [{ data: packGrayPhoto(new Uint8Array(512 * 384).fill(170), 512, 384), width: 512, height: 384, shape: 'bubble' }, null, null] };
   core.close();
   const send = (value, headers = {}) => worker.dispatchFetch('https://card.test/cards', { method: 'POST',
     headers: { Origin: 'https://rahuldave.com', 'Content-Type': 'application/json', ...headers }, body: typeof value === 'string' ? value : JSON.stringify(value) });
@@ -2146,7 +2285,7 @@ test('saved cards work through the actual Worker, R2, and SQLite quota runtime',
     await t.test('a short ID retrieves a complete immutable card; editing creates another ID', async () => {
       const first = await send(card); assert.equal(first.status, 201);
       const { id } = await first.json(); assert.match(id, /^[A-Za-z0-9_-]{22}$/);
-      assert.ok(('https://rahuldave.com/christmas2026/#c=' + id).length < 100);
+      assert.ok(('https://rahuldave.com/christmas2026/?v=2#c=' + id).length < 100);
       const next = await send({ ...card, greeting: 'Another Christmas', originalFilename: 'must-not-be-saved.jpg' });
       const nextID = (await next.json()).id; assert.notEqual(id, nextID);
       const loaded = await worker.dispatchFetch('https://card.test/cards/' + id, { headers: { Origin: 'https://rahuldave.com' } });
@@ -2164,10 +2303,23 @@ test('saved cards work through the actual Worker, R2, and SQLite quota runtime',
       assert.equal((await worker.dispatchFetch('https://card.test/cards', { method: 'POST', body: JSON.stringify(card) })).status, 403);
       assert.equal((await send(card, { 'Content-Type': 'text/plain' })).status, 415);
       assert.equal((await send('{broken')).status, 400);
-      assert.equal((await send(' '.repeat(32769))).status, 400);
+      assert.equal((await send(' '.repeat(MAX_SAVED_CARD_BYTES + 1))).status, 400);
       assert.equal((await send({ ...card, photos: [{ data: 'too short', shape: 'bubble' }, null, null] })).status, 400);
       assert.equal((await send({ ...card, greeting: 'x'.repeat(281) })).status, 400);
       assert.equal((await (await worker.getR2Bucket('CARDS')).list()).objects.length, before);
+    });
+    await t.test('three full-grayscale photos and maximum text fit the bounded saved format', async () => {
+      const data = packGrayPhoto(Uint8Array.from({ length: 262144 }, (_, i) => i % 256), 512, 512);
+      const larger = { ...card, recipient: '🙂'.repeat(64), sender: '🙂'.repeat(64), greeting: '🙂'.repeat(280),
+        memory: '🙂'.repeat(240), thanks: '🙂'.repeat(240), wish: '🙂'.repeat(240),
+        photos: ['relief', 'bubble', 'swirl'].map(shape => ({ data, width: 512, height: 512, shape })) };
+      const bytes = new TextEncoder().encode(JSON.stringify(larger)).length;
+      assert.ok(bytes > 1048576 && bytes < MAX_SAVED_CARD_BYTES);
+      const response = await send(larger); assert.equal(response.status, 201);
+      const { id } = await response.json();
+      const opened = await worker.dispatchFetch('https://card.test/cards/' + id);
+      const body = await opened.text(); assert.ok(new TextEncoder().encode(body).length <= MAX_SAVED_CARD_BYTES);
+      assert.deepEqual(JSON.parse(body).card, larger);
     });
     await t.test('the shared counter permits only 100 concurrent reservations per day', async () => {
       const namespace = await worker.getDurableObjectNamespace('CARD_QUOTA');
@@ -2259,12 +2411,69 @@ try {
         }
         await page.getByRole('button', { name: 'Back to the globe' }).click();
       }
-      const fixture = Buffer.from(await page.evaluate(() => {
-        const c = document.createElement('canvas'); c.width = 256; c.height = 180;
-        const x = c.getContext('2d'); x.fillStyle = '#eee'; x.fillRect(0, 0, 256, 180);
-        x.fillStyle = '#444'; x.fillRect(34, 20, 170, 140); x.fillStyle = '#fff'; x.font = '54px serif'; x.fillText('2026', 50, 110);
-        return c.toDataURL('image/png').split(',')[1];
-      }), 'base64');
+      const fixtures = [];
+      for (const [width, height] of [[1200, 900], [900, 1200], [900, 900]]) {
+        fixtures.push(Buffer.from(await page.evaluate(({ width, height }) => {
+          const c = document.createElement('canvas'); c.width = width; c.height = height;
+          const x = c.getContext('2d'); x.fillStyle = '#bbb'; x.fillRect(0, 0, width, height);
+          x.fillStyle = '#000'; x.fillRect(0, 0, width / 5, height);
+          x.fillStyle = '#fff'; x.fillRect(width * .8, 0, width / 5, height);
+          x.fillStyle = '#333'; x.font = Math.round(width / 7) + 'px serif'; x.fillText('2026', width / 4, height / 2);
+          return c.toDataURL('image/png').split(',')[1];
+        }, { width, height }), 'base64'));
+      }
+      const sizing = await page.evaluate(async () => {
+        const { readPhoto } = await import('./photos.js?v=1.2.2');
+        const { unpackPhoto } = await import('./photo-data.js?v=1.2.2');
+        const results = [];
+        for (const [width, height] of [[1600, 900], [900, 1600], [6000, 1000], [80, 60], [1, 400], [400, 1], [1, 1]]) {
+          const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+          const ctx = canvas.getContext('2d'); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, width / 3, height);
+          const blob = await new Promise(resolve => canvas.toBlob(resolve));
+          const photo = await readPhoto(new File([blob], 'shape.png', { type: 'image/png' }));
+          const pixels = unpackPhoto(photo);
+          results.push({ width: photo.width, height: photo.height, first: pixels[0], last: pixels.at(-1) });
+        }
+        return results;
+      });
+      assert.deepEqual(sizing.map(({ width, height }) => [width, height]), [[512, 288], [288, 512], [512, 85], [80, 60], [1, 400], [400, 1], [1, 1]]);
+      for (const item of sizing.slice(0, 4)) { assert.equal(item.first, 0); assert.equal(item.last, 255); }
+      const framing = await page.evaluate(async () => {
+        const { createPhotoView } = await import('./photos.js?v=1.2.2');
+        const { packGrayPhoto } = await import('./photo-data.js?v=1.2.2');
+        const root = document.createElement('div');
+        root.style.cssText = 'position:fixed;left:0;top:0;width:308px;z-index:-1';
+        root.innerHTML = '<canvas style="width:100%;height:210px"></canvas><input type="range" min="-180" max="180"><select><option>relief</option><option>bubble</option><option>swirl</option></select>';
+        document.body.append(root);
+        const viewer = createPhotoView(root), canvas = root.querySelector('canvas'), select = root.querySelector('select'), turn = root.querySelector('input');
+        const data = packGrayPhoto(new Uint8Array(262144).fill(64), 512, 512), results = [];
+        try {
+          for (const shape of ['relief', 'bubble', 'swirl']) {
+            viewer.setPhoto({ data, width: 512, height: 512, shape });
+            for (const angle of [-180, -90, -45, 0, 45, 90, 180]) {
+              turn.value = angle; turn.dispatchEvent(new Event('input'));
+              await new Promise(requestAnimationFrame);
+              const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+              const background = i => pixels[i * 4] === 233 && pixels[i * 4 + 1] === 225 && pixels[i * 4 + 2] === 207;
+              let clipped = false;
+              for (let x = 0; x < canvas.width; x++) if (!background(x) || !background((canvas.height - 1) * canvas.width + x)) clipped = true;
+              for (let y = 0; y < canvas.height; y++) if (!background(y * canvas.width) || !background(y * canvas.width + canvas.width - 1)) clipped = true;
+              let seams = false;
+              if (shape === 'relief' && angle === 0) {
+                for (let y = Math.floor(canvas.height * .45); y < canvas.height * .55; y++) {
+                  for (let x = Math.floor(canvas.width * .45); x < canvas.width * .55; x++) {
+                    const at = (y * canvas.width + x) * 4;
+                    if ([0, 1, 2].some(channel => Math.abs(pixels[at + channel] - 64) > 1)) seams = true;
+                  }
+                }
+              }
+              results.push({ shape, angle, clipped, seams });
+            }
+          }
+        } finally { viewer.destroy(); root.remove(); }
+        return results;
+      });
+      assert.deepEqual(framing.filter(frame => frame.clipped || frame.seams), [], 'Turning must keep the photo inside its frame, without grid lines across a flat picture.');
       await page.locator('#edit-card').click();
       await page.locator('[name=recipient]').fill('A photo friend');
       await page.locator('[name=memory]').fill('Our tiny winter picture.');
@@ -2279,13 +2488,13 @@ try {
             await new Promise(resolve => { window.releasePhotoDecode = () => { HTMLImageElement.prototype.decode = original; resolve(); }; });
           };
         });
-        await box.locator('input').setInputFiles({ name: 'winter.png', mimeType: 'image/png', buffer: fixture });
+        await box.locator('input').setInputFiles({ name: 'winter.png', mimeType: 'image/png', buffer: fixtures[i] });
         if (i === 0) {
           await page.waitForFunction(() => typeof window.releasePhotoDecode === 'function');
           await box.locator('select').selectOption('bubble');
           await page.evaluate(() => window.releasePhotoDecode());
         }
-        await box.locator('[data-photo-status]').filter({ hasText: '4 KiB' }).waitFor();
+        await box.locator('[data-photo-status]').filter({ hasText: '256 gray shades' }).waitFor();
         await page.waitForFunction(({ i, before }) => document.querySelectorAll('[data-photo-editor] canvas')[i].toDataURL() !== before, { i, before: beforePhoto });
         if (i === 0) assert.equal(await box.locator('select').inputValue(), 'bubble');
         await box.locator('select').selectOption(['relief', 'bubble', 'swirl'][i]);
@@ -2296,7 +2505,11 @@ try {
       assert.equal(new URL(page.url()).hash, '');
       const expected = await page.evaluate(() => window.christmasApp.snapshot().card);
       assert.equal(expected.photos.length, 3);
-      assert.equal(expected.photos[0].data.length, 5462);
+      assert.deepEqual(expected.photos.map(({ width, height }) => [width, height]), [[512, 384], [384, 512], [512, 512]]);
+      assert.deepEqual(await page.evaluate(async photos => {
+        const { unpackPhoto } = await import('./photo-data.js?v=1.2.2');
+        return photos.map(photo => { const pixels = unpackPhoto(photo); return [pixels[0], pixels[photo.width - 1]]; });
+      }, expected.photos), [[0, 255], [0, 255], [0, 255]]);
       for (let i = 0; i < 3; i++) {
         await page.locator(`[data-gift="${i}"]`).click();
         await page.locator('#gift-photo canvas[data-photo-ready="true"]').waitFor();
@@ -2393,7 +2606,7 @@ try {
         } finally { releaseRead(); await loading.close(); }
       }
       assert.equal(errors.length, 0, errors.join('\n'));
-      results.push({ engine: name, checks: ['three default stock photos with credits', 'personal photo replacement', 'shape choice survives photo loading', 'restore stock photo', 'local crop and packing', 'three photo shapes', 'keyboard rotation', 'phone layout',
+      results.push({ engine: name, checks: ['three default stock photos with credits', 'personal photo replacement', 'shape choice survives photo loading', 'restore stock photo', 'portrait, landscape, square and panorama without cropping', 'small originals and one-pixel edges', '256-shade packing', 'three photo shapes', 'no clipping at extreme turns or gaps between triangles', 'keyboard rotation', 'phone layout',
         'upload only on Share', 'short link', 'recipient restores photos and music choice', 'immutable sent card', 'remove photo', 'fresh-card reset', 'reload', 'service failure preserves photos and URL',
         ...(publicSite ? [] : ['fresh card cancels an initial read', 'reset cancels a save', 'old save cannot unlock a newer save'])], linkCharacters: link.length });
       await context.close();

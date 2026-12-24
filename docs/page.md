@@ -257,17 +257,6 @@ function formCard() {
   card.photos = draftPhotos;
   return validateCard(card);
 }
-function updatePhotoEditor(i) {
-  const box = form.querySelector(`[data-photo-editor="${i}"]`), photo = draftPhotos[i];
-  const shown = giftPhoto(draftPhotos, i);
-  const canvas = box.querySelector('canvas'), select = box.querySelector('select');
-  canvas.hidden = false; select.disabled = false;
-  box.querySelector('button').disabled = !photo;
-  box.querySelector('input').value = '';
-  box.querySelector('[data-photo-status]').textContent = photo ? '128 × 128 pixels, four gray shades, 4 KiB.' : 'Stock photo shown. Choose your own photo to replace it.';
-  select.value = shown.shape;
-  paintPhoto(canvas, shown);
-}
 ```
 <!-- END SNIPPET: web/app.js -->
 
@@ -622,7 +611,8 @@ The HTML offers a small fixed choice:
       } finally { if (revision === photoRevisions[i]) pendingPhotos.delete(i); }
     });
     listen(box.querySelector('select'), 'change', event => {
-      draftPhotos[i] = { data: giftPhoto(draftPhotos, i).data, shape: event.target.value };
+      const { data, width, height } = giftPhoto(draftPhotos, i);
+      draftPhotos[i] = { data, width, height, shape: event.target.value };
       editorRevision++; updatePhotoEditor(i);
     });
     listen(box.querySelector('button'), 'click', () => { photoRevisions[i]++; pendingPhotos.delete(i); draftPhotos[i] = null; editorRevision++; updatePhotoEditor(i); });
@@ -815,14 +805,14 @@ The excerpts above come from these files. Each listing below is the whole file u
 
 <!-- SOURCE: web/app.js -->
 ```javascript
-import { openBlood } from './blood.js?v=1.2.0';
-import { createRenderer } from './renderer.js?v=1.2.0';
-import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.2.0';
-import { makePicture } from './picture.js?v=1.2.0';
-import { TUNES, createMusicPlayer } from './music.js?v=1.2.0';
-import { readPhoto, paintPhoto, createPhotoView } from './photos.js?v=1.2.0';
-import { saveCard, loadCard } from './card-service.js?v=1.2.0';
-import { giftPhoto, STOCK_PHOTOS } from './stock-photos.js?v=1.2.1';
+import { openBlood } from './blood.js?v=1.2.2';
+import { createRenderer } from './renderer.js?v=1.2.2';
+import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.2.2';
+import { makePicture } from './picture.js?v=1.2.2';
+import { TUNES, createMusicPlayer } from './music.js?v=1.2.2';
+import { readPhoto, paintPhoto, createPhotoView } from './photos.js?v=1.2.2';
+import { saveCard, loadCard } from './card-service.js?v=1.2.2';
+import { giftPhoto, STOCK_PHOTOS } from './stock-photos.js?v=1.2.2';
 
 const $ = id => document.getElementById(id);
 const form = $('editor-form');
@@ -903,7 +893,7 @@ function updatePhotoEditor(i) {
   canvas.hidden = false; select.disabled = false;
   box.querySelector('button').disabled = !photo;
   box.querySelector('input').value = '';
-  box.querySelector('[data-photo-status]').textContent = photo ? '128 × 128 pixels, four gray shades, 4 KiB.' : 'Stock photo shown. Choose your own photo to replace it.';
+  box.querySelector('[data-photo-status]').textContent = photo ? `${photo.width} × ${photo.height} pixels, 256 gray shades, ${(photo.data.length / 1024).toFixed(1)} KiB to save.` : 'Stock photo shown. Choose your own photo to replace it.';
   select.value = shown.shape;
   paintPhoto(canvas, shown);
 }
@@ -1138,7 +1128,8 @@ async function start() {
       } finally { if (revision === photoRevisions[i]) pendingPhotos.delete(i); }
     });
     listen(box.querySelector('select'), 'change', event => {
-      draftPhotos[i] = { data: giftPhoto(draftPhotos, i).data, shape: event.target.value };
+      const { data, width, height } = giftPhoto(draftPhotos, i);
+      draftPhotos[i] = { data, width, height, shape: event.target.value };
       editorRevision++; updatePhotoEditor(i);
     });
     listen(box.querySelector('button'), 'click', () => { photoRevisions[i]++; pendingPhotos.delete(i); draftPhotos[i] = null; editorRevision++; updatePhotoEditor(i); });
@@ -1289,8 +1280,8 @@ start().catch(error => {
   <meta property="og:image" content="https://rahuldave.com/christmas2026/preview.png">
   <title>A little Christmas · 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=1.2.1">
-  <script type="module" src="app.js?v=1.2.1"></script>
+  <link rel="stylesheet" href="style.css?v=1.2.2">
+  <script type="module" src="app.js?v=1.2.2"></script>
 </head>
 <body>
   <button type="button" class="skip-link" id="skip-card">Skip to the Christmas card</button>
@@ -1373,25 +1364,25 @@ start().catch(error => {
             <label><span class="field-title"><span class="field-dot red-dot"></span>A memory</span><textarea name="memory" rows="2" maxlength="480" placeholder="A moment from this year..." aria-label="A memory" aria-describedby="memory-count"></textarea><small id="memory-count" class="count" data-count="memory">0 / 240</small></label>
             <div class="photo-editor" data-photo-editor="0">
               <label>Photo for the memory<input type="file" accept="image/*" aria-label="Photo for the memory"></label>
-              <canvas width="128" height="128" hidden role="img" aria-label="The memory photo after resizing to 128 by 128 pixels"></canvas>
+              <canvas width="128" height="128" hidden role="img" aria-label="The resized memory photo"></canvas>
               <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Memory photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Use stock photo</button></div>
               <small data-photo-status aria-live="polite">Optional. Your original stays on your device.</small>
             </div>
             <label><span class="field-title"><span class="field-dot gold-dot"></span>A thank-you</span><textarea name="thanks" rows="2" maxlength="480" placeholder="Something you are grateful for..." aria-label="A thank-you" aria-describedby="thanks-count"></textarea><small id="thanks-count" class="count" data-count="thanks">0 / 240</small></label>
             <div class="photo-editor" data-photo-editor="1">
               <label>Photo for the thank-you<input type="file" accept="image/*" aria-label="Photo for the thank-you"></label>
-              <canvas width="128" height="128" hidden role="img" aria-label="The thank-you photo after resizing to 128 by 128 pixels"></canvas>
+              <canvas width="128" height="128" hidden role="img" aria-label="The resized thank-you photo"></canvas>
               <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Thank-you photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Use stock photo</button></div>
               <small data-photo-status aria-live="polite">Optional. Your original stays on your device.</small>
             </div>
             <label><span class="field-title"><span class="field-dot green-dot"></span>A wish</span><textarea name="wish" rows="2" maxlength="480" placeholder="A hope for their next year..." aria-label="A wish" aria-describedby="wish-count"></textarea><small id="wish-count" class="count" data-count="wish">0 / 240</small></label>
             <div class="photo-editor" data-photo-editor="2">
               <label>Photo for the wish<input type="file" accept="image/*" aria-label="Photo for the wish"></label>
-              <canvas width="128" height="128" hidden role="img" aria-label="The wish photo after resizing to 128 by 128 pixels"></canvas>
+              <canvas width="128" height="128" hidden role="img" aria-label="The resized wish photo"></canvas>
               <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Wish photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Use stock photo</button></div>
               <small data-photo-status aria-live="polite">Optional. Your original stays on your device.</small>
             </div>
-            <p class="photo-note">Photos become square 128 × 128 pictures in four gray shades. Check the crop above. They upload only when you press Share this card. Share before closing the page to keep them.</p>
+            <p class="photo-note">Photos keep their proportions, with up to 512 pixels on the long edge and 256 gray shades. Check the preview above. They upload only when you press Share this card. Share before closing the page to keep them.</p>
           </fieldset>
         </div>
         <aside class="editor-settings">
@@ -1615,7 +1606,7 @@ input[type='range'] { width: 100%; margin: 18px 0 8px; accent-color: #58705b; cu
 .music-hint { font-size: 12px; line-height: 1.5; color: #5a675e; }
 /* The original photo is resized locally. Only the tiny copy travels with a card. */
 .photo-editor { display:grid; gap:.65rem; padding:1rem; background:#ece5d6; border-radius:.55rem; min-width:0; }
-.photo-editor canvas { width:128px; height:128px; image-rendering:pixelated; border-radius:.25rem; }
+.photo-editor canvas { max-width:144px; max-height:144px; width:auto; height:auto; border-radius:.25rem; }
 .photo-editor input[type=file] { max-width:100%; font-size:14px; padding:.5rem; }
 .photo-editor-actions { display:flex; flex-wrap:wrap; align-items:end; gap:.7rem; }
 .photo-editor-actions label { flex:1 1 160px; min-width:0; }
@@ -1623,13 +1614,13 @@ input[type='range'] { width: 100%; margin: 18px 0 8px; accent-color: #58705b; cu
 .photo-editor small, .photo-note { color:#50584c; font-size:.8rem; line-height:1.55; }
 .photo-note { margin:.4rem 0; }
 .gift-photo { margin:1.2rem 0; width:100%; }
-.gift-photo canvas { display:block; width:100%; height:300px; border-radius:.6rem; touch-action:pan-y; cursor:grab; }
+.gift-photo canvas { display:block; width:100%; height:220px; border-radius:.6rem; touch-action:pan-y; cursor:grab; }
 .photo-view-controls { display:flex; flex-wrap:wrap; gap:1rem; text-align:left; margin-top:.8rem; }
 .photo-view-controls label { display:grid; gap:.4rem; flex:1 1 140px; min-width:0; font-size:.8rem; }
 .photo-view-controls select { width:100%; padding:.6rem; border:1px solid #bdb198; border-radius:.3rem; background:#f8f3e8; color:#243b2d; font:inherit; }
 .photo-view-controls input { width:100%; accent-color:#326446; min-height:32px; }
 [hidden] { display:none !important; }
-@media (max-width:440px) { .gift-photo canvas { height:250px; } .photo-editor-actions button { width:100%; } }
+@media (max-width:440px) { .gift-photo canvas { height:210px; } .photo-editor-actions button { width:100%; } }
 .photo-credit { font-size:.75rem; line-height:1.5; margin:.7rem 0; color:#53624e; }
 .photo-credit a { color:inherit; text-decoration:underline; text-underline-offset:.15em; }
 ```

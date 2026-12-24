@@ -1,11 +1,11 @@
-import { openBlood } from './blood.js?v=1.2.0';
-import { createRenderer } from './renderer.js?v=1.2.0';
-import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.2.0';
-import { makePicture } from './picture.js?v=1.2.0';
-import { TUNES, createMusicPlayer } from './music.js?v=1.2.0';
-import { readPhoto, paintPhoto, createPhotoView } from './photos.js?v=1.2.0';
-import { saveCard, loadCard } from './card-service.js?v=1.2.0';
-import { giftPhoto, STOCK_PHOTOS } from './stock-photos.js?v=1.2.1';
+import { openBlood } from './blood.js?v=1.2.2';
+import { createRenderer } from './renderer.js?v=1.2.2';
+import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.2.2';
+import { makePicture } from './picture.js?v=1.2.2';
+import { TUNES, createMusicPlayer } from './music.js?v=1.2.2';
+import { readPhoto, paintPhoto, createPhotoView } from './photos.js?v=1.2.2';
+import { saveCard, loadCard } from './card-service.js?v=1.2.2';
+import { giftPhoto, STOCK_PHOTOS } from './stock-photos.js?v=1.2.2';
 
 const $ = id => document.getElementById(id);
 const form = $('editor-form');
@@ -86,7 +86,7 @@ function updatePhotoEditor(i) {
   canvas.hidden = false; select.disabled = false;
   box.querySelector('button').disabled = !photo;
   box.querySelector('input').value = '';
-  box.querySelector('[data-photo-status]').textContent = photo ? '128 × 128 pixels, four gray shades, 4 KiB.' : 'Stock photo shown. Choose your own photo to replace it.';
+  box.querySelector('[data-photo-status]').textContent = photo ? `${photo.width} × ${photo.height} pixels, 256 gray shades, ${(photo.data.length / 1024).toFixed(1)} KiB to save.` : 'Stock photo shown. Choose your own photo to replace it.';
   select.value = shown.shape;
   paintPhoto(canvas, shown);
 }
@@ -321,7 +321,8 @@ async function start() {
       } finally { if (revision === photoRevisions[i]) pendingPhotos.delete(i); }
     });
     listen(box.querySelector('select'), 'change', event => {
-      draftPhotos[i] = { data: giftPhoto(draftPhotos, i).data, shape: event.target.value };
+      const { data, width, height } = giftPhoto(draftPhotos, i);
+      draftPhotos[i] = { data, width, height, shape: event.target.value };
       editorRevision++; updatePhotoEditor(i);
     });
     listen(box.querySelector('button'), 'click', () => { photoRevisions[i]++; pendingPhotos.delete(i); draftPhotos[i] = null; editorRevision++; updatePhotoEditor(i); });

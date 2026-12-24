@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-24T12:29:10.099Z",
+  "checkedAt": "2026-12-24T15:05:58.779Z",
   "platform": "darwin 24.2.0 arm64",
   "compiler": "blood 0.0.19 (#54f5e63e, store vintage #c0ae8ad1)",
   "wasm": {
@@ -335,8 +335,11 @@
           "personal photo replacement",
           "shape choice survives photo loading",
           "restore stock photo",
-          "local crop and packing",
+          "portrait, landscape, square and panorama without cropping",
+          "small originals and one-pixel edges",
+          "256-shade packing",
           "three photo shapes",
+          "no clipping at extreme turns or gaps between triangles",
           "keyboard rotation",
           "phone layout",
           "upload only on Share",
@@ -351,7 +354,7 @@
           "reset cancels a save",
           "old save cannot unlock a newer save"
         ],
-        "linkCharacters": 62
+        "linkCharacters": 66
       },
       {
         "engine": "firefox",
@@ -360,8 +363,11 @@
           "personal photo replacement",
           "shape choice survives photo loading",
           "restore stock photo",
-          "local crop and packing",
+          "portrait, landscape, square and panorama without cropping",
+          "small originals and one-pixel edges",
+          "256-shade packing",
           "three photo shapes",
+          "no clipping at extreme turns or gaps between triangles",
           "keyboard rotation",
           "phone layout",
           "upload only on Share",
@@ -376,7 +382,7 @@
           "reset cancels a save",
           "old save cannot unlock a newer save"
         ],
-        "linkCharacters": 62
+        "linkCharacters": 66
       },
       {
         "engine": "webkit",
@@ -385,8 +391,11 @@
           "personal photo replacement",
           "shape choice survives photo loading",
           "restore stock photo",
-          "local crop and packing",
+          "portrait, landscape, square and panorama without cropping",
+          "small originals and one-pixel edges",
+          "256-shade packing",
           "three photo shapes",
+          "no clipping at extreme turns or gaps between triangles",
           "keyboard rotation",
           "phone layout",
           "upload only on Share",
@@ -401,7 +410,7 @@
           "reset cancels a save",
           "old save cannot unlock a newer save"
         ],
-        "linkCharacters": 62
+        "linkCharacters": 66
       }
     ],
     "savedIDs": []
