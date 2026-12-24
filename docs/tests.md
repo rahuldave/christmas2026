@@ -280,7 +280,7 @@ The browser tests then share a landscape, portrait, and square together. A black
 ```javascript
       assert.deepEqual(expected.photos.map(({ width, height }) => [width, height]), [[512, 384], [384, 512], [512, 512]]);
       assert.deepEqual(await page.evaluate(async photos => {
-        const { unpackPhoto } = await import('./photo-data.js?v=1.2.2');
+        const { unpackPhoto } = await import('./photo-data.js?v=1.2.3');
         return photos.map(photo => { const pixels = unpackPhoto(photo); return [pixels[0], pixels[photo.width - 1]]; });
       }, expected.photos), [[0, 255], [0, 255], [0, 255]]);
 ```
@@ -301,7 +301,7 @@ Preview must create no stored card. After sharing, a fresh recipient reads the c
 
 The recipient starts with closed presents and music stopped. The suite also turns each shape, restores a stock photo, resets to a fresh card, and reloads a saved card.
 
-The framing check draws a maximum-size square in each shape at seven angles, including both edge-on views:
+The framing check uses the app's real photo styles on a phone, a short phone, and a desktop. It draws a maximum-size square in each shape at seven angles, including both edge-on views:
 
 <!-- SNIPPET: tools/test-photos.mjs -->
 ```javascript
@@ -341,7 +341,7 @@ That photo has the same gray value everywhere. A middle pixel more than one shad
 
 <!-- SNIPPET: tools/test-photos.mjs -->
 ```javascript
-      assert.deepEqual(framing.filter(frame => frame.clipped || frame.seams), [], 'Turning must keep the photo inside its frame, without grid lines across a flat picture.');
+      assert.deepEqual(framing.frames.filter(frame => frame.clipped || frame.seams), [], 'Turning must keep the photo inside its frame, without grid lines across a flat picture.');
 ```
 <!-- END SNIPPET: tools/test-photos.mjs -->
 
@@ -2423,8 +2423,8 @@ try {
         }, { width, height }), 'base64'));
       }
       const sizing = await page.evaluate(async () => {
-        const { readPhoto } = await import('./photos.js?v=1.2.2');
-        const { unpackPhoto } = await import('./photo-data.js?v=1.2.2');
+        const { readPhoto } = await import('./photos.js?v=1.2.3');
+        const { unpackPhoto } = await import('./photo-data.js?v=1.2.3');
         const results = [];
         for (const [width, height] of [[1600, 900], [900, 1600], [6000, 1000], [80, 60], [1, 400], [400, 1], [1, 1]]) {
           const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
@@ -2438,42 +2438,53 @@ try {
       });
       assert.deepEqual(sizing.map(({ width, height }) => [width, height]), [[512, 288], [288, 512], [512, 85], [80, 60], [1, 400], [400, 1], [1, 1]]);
       for (const item of sizing.slice(0, 4)) { assert.equal(item.first, 0); assert.equal(item.last, 255); }
-      const framing = await page.evaluate(async () => {
-        const { createPhotoView } = await import('./photos.js?v=1.2.2');
-        const { packGrayPhoto } = await import('./photo-data.js?v=1.2.2');
-        const root = document.createElement('div');
-        root.style.cssText = 'position:fixed;left:0;top:0;width:308px;z-index:-1';
-        root.innerHTML = '<canvas style="width:100%;height:210px"></canvas><input type="range" min="-180" max="180"><select><option>relief</option><option>bubble</option><option>swirl</option></select>';
-        document.body.append(root);
-        const viewer = createPhotoView(root), canvas = root.querySelector('canvas'), select = root.querySelector('select'), turn = root.querySelector('input');
-        const data = packGrayPhoto(new Uint8Array(262144).fill(64), 512, 512), results = [];
-        try {
-          for (const shape of ['relief', 'bubble', 'swirl']) {
-            viewer.setPhoto({ data, width: 512, height: 512, shape });
-            for (const angle of [-180, -90, -45, 0, 45, 90, 180]) {
-              turn.value = angle; turn.dispatchEvent(new Event('input'));
-              await new Promise(requestAnimationFrame);
-              const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-              const background = i => pixels[i * 4] === 233 && pixels[i * 4 + 1] === 225 && pixels[i * 4 + 2] === 207;
-              let clipped = false;
-              for (let x = 0; x < canvas.width; x++) if (!background(x) || !background((canvas.height - 1) * canvas.width + x)) clipped = true;
-              for (let y = 0; y < canvas.height; y++) if (!background(y * canvas.width) || !background(y * canvas.width + canvas.width - 1)) clipped = true;
-              let seams = false;
-              if (shape === 'relief' && angle === 0) {
-                for (let y = Math.floor(canvas.height * .45); y < canvas.height * .55; y++) {
-                  for (let x = Math.floor(canvas.width * .45); x < canvas.width * .55; x++) {
-                    const at = (y * canvas.width + x) * 4;
-                    if ([0, 1, 2].some(channel => Math.abs(pixels[at + channel] - 64) > 1)) seams = true;
+      for (const scenario of [
+        { viewport: { width: 390, height: 844 }, width: 308, minHeight: 270, maxHeight: 285 },
+        { viewport: { width: 320, height: 568 }, width: 238, minHeight: 220, maxHeight: 230 },
+        { viewport: { width: 1000, height: 900 }, width: 398, minHeight: 295, maxHeight: 305 },
+      ]) {
+        await page.setViewportSize(scenario.viewport);
+        const framing = await page.evaluate(async width => {
+          const { createPhotoView } = await import('./photos.js?v=1.2.3');
+          const { packGrayPhoto } = await import('./photo-data.js?v=1.2.3');
+          const root = document.createElement('div');
+          root.className = 'gift-photo';
+          root.style.cssText = 'position:fixed;left:0;top:0;width:' + width + 'px;z-index:-1';
+          root.innerHTML = '<canvas></canvas><input type="range" min="-180" max="180"><select><option>relief</option><option>bubble</option><option>swirl</option></select>';
+          document.body.append(root);
+          const viewer = createPhotoView(root), canvas = root.querySelector('canvas'), select = root.querySelector('select'), turn = root.querySelector('input');
+          const height = canvas.getBoundingClientRect().height;
+          const data = packGrayPhoto(new Uint8Array(262144).fill(64), 512, 512), results = [];
+          try {
+            for (const shape of ['relief', 'bubble', 'swirl']) {
+              viewer.setPhoto({ data, width: 512, height: 512, shape });
+              for (const angle of [-180, -90, -45, 0, 45, 90, 180]) {
+                turn.value = angle; turn.dispatchEvent(new Event('input'));
+                await new Promise(requestAnimationFrame);
+                const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+                const background = i => pixels[i * 4] === 233 && pixels[i * 4 + 1] === 225 && pixels[i * 4 + 2] === 207;
+                let clipped = false;
+                for (let x = 0; x < canvas.width; x++) if (!background(x) || !background((canvas.height - 1) * canvas.width + x)) clipped = true;
+                for (let y = 0; y < canvas.height; y++) if (!background(y * canvas.width) || !background(y * canvas.width + canvas.width - 1)) clipped = true;
+                let seams = false;
+                if (shape === 'relief' && angle === 0) {
+                  for (let y = Math.floor(canvas.height * .45); y < canvas.height * .55; y++) {
+                    for (let x = Math.floor(canvas.width * .45); x < canvas.width * .55; x++) {
+                      const at = (y * canvas.width + x) * 4;
+                      if ([0, 1, 2].some(channel => Math.abs(pixels[at + channel] - 64) > 1)) seams = true;
+                    }
                   }
                 }
+                results.push({ shape, angle, clipped, seams });
               }
-              results.push({ shape, angle, clipped, seams });
             }
-          }
-        } finally { viewer.destroy(); root.remove(); }
-        return results;
-      });
-      assert.deepEqual(framing.filter(frame => frame.clipped || frame.seams), [], 'Turning must keep the photo inside its frame, without grid lines across a flat picture.');
+          } finally { viewer.destroy(); root.remove(); }
+          return { frames: results, height };
+        }, scenario.width);
+        assert.ok(framing.height >= scenario.minHeight && framing.height <= scenario.maxHeight);
+        assert.deepEqual(framing.frames.filter(frame => frame.clipped || frame.seams), [], 'Turning must keep the photo inside its frame, without grid lines across a flat picture.');
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
       await page.locator('#edit-card').click();
       await page.locator('[name=recipient]').fill('A photo friend');
       await page.locator('[name=memory]').fill('Our tiny winter picture.');
@@ -2507,7 +2518,7 @@ try {
       assert.equal(expected.photos.length, 3);
       assert.deepEqual(expected.photos.map(({ width, height }) => [width, height]), [[512, 384], [384, 512], [512, 512]]);
       assert.deepEqual(await page.evaluate(async photos => {
-        const { unpackPhoto } = await import('./photo-data.js?v=1.2.2');
+        const { unpackPhoto } = await import('./photo-data.js?v=1.2.3');
         return photos.map(photo => { const pixels = unpackPhoto(photo); return [pixels[0], pixels[photo.width - 1]]; });
       }, expected.photos), [[0, 255], [0, 255], [0, 255]]);
       for (let i = 0; i < 3; i++) {
@@ -2606,7 +2617,7 @@ try {
         } finally { releaseRead(); await loading.close(); }
       }
       assert.equal(errors.length, 0, errors.join('\n'));
-      results.push({ engine: name, checks: ['three default stock photos with credits', 'personal photo replacement', 'shape choice survives photo loading', 'restore stock photo', 'portrait, landscape, square and panorama without cropping', 'small originals and one-pixel edges', '256-shade packing', 'three photo shapes', 'no clipping at extreme turns or gaps between triangles', 'keyboard rotation', 'phone layout',
+      results.push({ engine: name, checks: ['three default stock photos with credits', 'personal photo replacement', 'shape choice survives photo loading', 'restore stock photo', 'portrait, landscape, square and panorama without cropping', 'small originals and one-pixel edges', '256-shade packing', 'three photo shapes', 'larger display with no clipping or seams on phone, short phone and desktop', 'keyboard rotation', 'phone layout',
         'upload only on Share', 'short link', 'recipient restores photos and music choice', 'immutable sent card', 'remove photo', 'fresh-card reset', 'reload', 'service failure preserves photos and URL',
         ...(publicSite ? [] : ['fresh card cancels an initial read', 'reset cancels a save', 'old save cannot unlock a newer save'])], linkCharacters: link.length });
       await context.close();

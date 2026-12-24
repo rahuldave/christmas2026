@@ -1,4 +1,4 @@
-import { validateCard, MAX_SAVED_CARD_BYTES } from './card-codec.js?v=1.2.2';
+import { validateCard, MAX_SAVED_CARD_BYTES } from './card-codec.js?v=1.2.3';
 
 export const SERVICE_URL = 'https://christmas2026.before-the-war-worker.workers.dev/';
 export const CARD_ID = /^[A-Za-z0-9_-]{22}$/;
@@ -45,7 +45,7 @@ export async function saveCard(value, { signal } = {}) {
   const card = validateCard(value);
   const result = await requestJSON('cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(card) }, signal);
   if (!CARD_ID.test(result.id)) throw Error('The card service returned an invalid link.');
-  const url = new URL(location.href); url.search = '?v=2'; url.hash = 'c=' + result.id;
+  const url = new URL(location.href); url.search = '?v=3'; url.hash = 'c=' + result.id;
   return url.href;
 }
 

@@ -1,11 +1,11 @@
-import { openBlood } from './blood.js?v=1.2.2';
-import { createRenderer } from './renderer.js?v=1.2.2';
-import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.2.2';
-import { makePicture } from './picture.js?v=1.2.2';
-import { TUNES, createMusicPlayer } from './music.js?v=1.2.2';
-import { readPhoto, paintPhoto, createPhotoView } from './photos.js?v=1.2.2';
-import { saveCard, loadCard } from './card-service.js?v=1.2.2';
-import { giftPhoto, STOCK_PHOTOS } from './stock-photos.js?v=1.2.2';
+import { openBlood } from './blood.js?v=1.2.3';
+import { createRenderer } from './renderer.js?v=1.2.3';
+import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.2.3';
+import { makePicture } from './picture.js?v=1.2.3';
+import { TUNES, createMusicPlayer } from './music.js?v=1.2.3';
+import { readPhoto, paintPhoto, createPhotoView } from './photos.js?v=1.2.3';
+import { saveCard, loadCard } from './card-service.js?v=1.2.3';
+import { giftPhoto, STOCK_PHOTOS } from './stock-photos.js?v=1.2.3';
 
 const $ = id => document.getElementById(id);
 const form = $('editor-form');

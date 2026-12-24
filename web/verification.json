@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-24T15:05:58.779Z",
+  "checkedAt": "2026-12-24T15:29:37.276Z",
   "platform": "darwin 24.2.0 arm64",
   "compiler": "blood 0.0.19 (#54f5e63e, store vintage #c0ae8ad1)",
   "wasm": {
@@ -339,7 +339,7 @@
           "small originals and one-pixel edges",
           "256-shade packing",
           "three photo shapes",
-          "no clipping at extreme turns or gaps between triangles",
+          "larger display with no clipping or seams on phone, short phone and desktop",
           "keyboard rotation",
           "phone layout",
           "upload only on Share",
@@ -367,7 +367,7 @@
           "small originals and one-pixel edges",
           "256-shade packing",
           "three photo shapes",
-          "no clipping at extreme turns or gaps between triangles",
+          "larger display with no clipping or seams on phone, short phone and desktop",
           "keyboard rotation",
           "phone layout",
           "upload only on Share",
@@ -395,7 +395,7 @@
           "small originals and one-pixel edges",
           "256-shade packing",
           "three photo shapes",
-          "no clipping at extreme turns or gaps between triangles",
+          "larger display with no clipping or seams on phone, short phone and desktop",
           "keyboard rotation",
           "phone layout",
           "upload only on Share",

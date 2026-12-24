@@ -244,7 +244,7 @@ Once the file arrives, it schedules the notes and sets an automatic stop:
 ```javascript
         let midi = cache.get(id);
         if (!midi) {
-          const response = await fetch(new URL(tune.file + '?v=1.2.2', import.meta.url));
+          const response = await fetch(new URL(tune.file + '?v=1.2.3', import.meta.url));
           if (!response.ok) throw Error('The Christmas tune could not load.');
           midi = readMidi(await response.arrayBuffer()); cache.set(id, midi);
         }
@@ -598,7 +598,7 @@ export function createMusicPlayer(onChange = () => {}) {
       try {
         let midi = cache.get(id);
         if (!midi) {
-          const response = await fetch(new URL(tune.file + '?v=1.2.2', import.meta.url));
+          const response = await fetch(new URL(tune.file + '?v=1.2.3', import.meta.url));
           if (!response.ok) throw Error('The Christmas tune could not load.');
           midi = readMidi(await response.arrayBuffer()); cache.set(id, midi);
         }

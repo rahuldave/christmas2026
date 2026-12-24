@@ -1,5 +1,5 @@
 export async function createWebGLRenderer(canvas, core, { dimensions, onLost }) {
-  const response = await fetch(new URL('scene-gl.json?v=1.2.2', import.meta.url));
+  const response = await fetch(new URL('scene-gl.json?v=1.2.3', import.meta.url));
   if (!response.ok) throw Error('The compatible 3D shader could not load.');
   const source = await response.json();
   const gl = canvas.getContext('webgl2', { alpha: false, depth: false, antialias: false,

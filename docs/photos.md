@@ -493,23 +493,25 @@ The remaining commands place the photo, draw it, and restore the previous drawin
 
 `clip` lets only the triangle's piece of the image show. Restoring the settings removes that clip and transformation before the next piece.
 
-### Keep the visible photo compact
+### Give the photo more room
 
-The drawing area is 220 CSS pixels tall on a larger screen and 210 on a phone:
+The drawing area is 300 CSS pixels tall on a larger screen. At page widths up to 440 CSS pixels, it uses 33% of the visible page height, with a minimum of 220 and a maximum of 280 CSS pixels:
 
 <!-- SNIPPET: web/style.css -->
 ```css
-.gift-photo canvas { display:block; width:100%; height:220px; border-radius:.6rem; touch-action:pan-y; cursor:grab; }
+.gift-photo canvas { display:block; width:100%; height:300px; border-radius:.6rem; touch-action:pan-y; cursor:grab; }
 ```
 <!-- END SNIPPET: web/style.css -->
 
 <!-- SNIPPET: web/style.css -->
 ```css
-@media (max-width:440px) { .gift-photo canvas { height:210px; } .photo-editor-actions button { width:100%; } }
+@media (max-width:440px) { .gift-photo canvas { height:clamp(220px, 33dvh, 280px); } .photo-editor-actions button { width:100%; } }
 ```
 <!-- END SNIPPET: web/style.css -->
 
-The scale of 0.36 leaves room for the shape as it turns. A front-facing raised postcard has a long side of about 135 to 145 CSS pixels before perspective. That display size is separate from the saved image's maximum long side of 512 pixels.
+The scale of 0.36 leaves room for the shape as it turns. A front-facing raised postcard has a long side of about 180 CSS pixels on a tall phone and 195 on a desktop. Short phone screens show a smaller picture.
+
+A drawing area 210 CSS pixels tall would give a long side of about 135 CSS pixels at the same scale. The long side on a tall phone is about one third larger. The stored image still has at most 512 pixels on its long side, so the larger view adds no image bytes to a saved card.
 
 These controls change the current view:
 
@@ -545,7 +547,7 @@ export async function saveCard(value, { signal } = {}) {
   const card = validateCard(value);
   const result = await requestJSON('cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(card) }, signal);
   if (!CARD_ID.test(result.id)) throw Error('The card service returned an invalid link.');
-  const url = new URL(location.href); url.search = '?v=2'; url.hash = 'c=' + result.id;
+  const url = new URL(location.href); url.search = '?v=3'; url.hash = 'c=' + result.id;
   return url.href;
 }
 ```
@@ -585,9 +587,9 @@ The Worker chooses a random ID and uses it in the file's name:
 ```
 <!-- END SNIPPET: worker/index.js -->
 
-The file holds a format version, a date, and the complete card. The ID is 22 characters long. The link looks like `https://rahuldave.com/christmas2026/?v=2#c=...`, with that ID after `#c=`. It stays below 100 characters on the published site.
+The file holds a format version, a date, and the complete card. The ID is 22 characters long. The link looks like `https://rahuldave.com/christmas2026/?v=3#c=...`, with that ID after `#c=`. It stays below 100 characters on the published site.
 
-The `v=2` query gives the page a separate URL for caching. It does not change the card ID after `#c=`.
+The `v=3` query gives the page a separate URL for caching. It does not change the card ID after `#c=`.
 
 `loadCard` reads the ID and asks for the matching record:
 
@@ -777,7 +779,7 @@ export function validatePhotos(value) {
 
 <!-- SOURCE: web/photos.js -->
 ```javascript
-import { fitPhoto, packGrayPhoto, unpackPhoto } from './photo-data.js?v=1.2.2';
+import { fitPhoto, packGrayPhoto, unpackPhoto } from './photo-data.js?v=1.2.3';
 
 export async function readPhoto(file) {
   if (file.size > 20 * 1024 * 1024) throw Error('Choose a photo smaller than 20 MB.');
@@ -918,7 +920,7 @@ export function createPhotoView(root) {
 
 <!-- SOURCE: web/card-service.js -->
 ```javascript
-import { validateCard, MAX_SAVED_CARD_BYTES } from './card-codec.js?v=1.2.2';
+import { validateCard, MAX_SAVED_CARD_BYTES } from './card-codec.js?v=1.2.3';
 
 export const SERVICE_URL = 'https://christmas2026.before-the-war-worker.workers.dev/';
 export const CARD_ID = /^[A-Za-z0-9_-]{22}$/;
@@ -965,7 +967,7 @@ export async function saveCard(value, { signal } = {}) {
   const card = validateCard(value);
   const result = await requestJSON('cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(card) }, signal);
   if (!CARD_ID.test(result.id)) throw Error('The card service returned an invalid link.');
-  const url = new URL(location.href); url.search = '?v=2'; url.hash = 'c=' + result.id;
+  const url = new URL(location.href); url.search = '?v=3'; url.hash = 'c=' + result.id;
   return url.href;
 }
 

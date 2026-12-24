@@ -805,14 +805,14 @@ The excerpts above come from these files. Each listing below is the whole file u
 
 <!-- SOURCE: web/app.js -->
 ```javascript
-import { openBlood } from './blood.js?v=1.2.2';
-import { createRenderer } from './renderer.js?v=1.2.2';
-import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.2.2';
-import { makePicture } from './picture.js?v=1.2.2';
-import { TUNES, createMusicPlayer } from './music.js?v=1.2.2';
-import { readPhoto, paintPhoto, createPhotoView } from './photos.js?v=1.2.2';
-import { saveCard, loadCard } from './card-service.js?v=1.2.2';
-import { giftPhoto, STOCK_PHOTOS } from './stock-photos.js?v=1.2.2';
+import { openBlood } from './blood.js?v=1.2.3';
+import { createRenderer } from './renderer.js?v=1.2.3';
+import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.2.3';
+import { makePicture } from './picture.js?v=1.2.3';
+import { TUNES, createMusicPlayer } from './music.js?v=1.2.3';
+import { readPhoto, paintPhoto, createPhotoView } from './photos.js?v=1.2.3';
+import { saveCard, loadCard } from './card-service.js?v=1.2.3';
+import { giftPhoto, STOCK_PHOTOS } from './stock-photos.js?v=1.2.3';
 
 const $ = id => document.getElementById(id);
 const form = $('editor-form');
@@ -1280,8 +1280,8 @@ start().catch(error => {
   <meta property="og:image" content="https://rahuldave.com/christmas2026/preview.png">
   <title>A little Christmas · 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=1.2.2">
-  <script type="module" src="app.js?v=1.2.2"></script>
+  <link rel="stylesheet" href="style.css?v=1.2.3">
+  <script type="module" src="app.js?v=1.2.3"></script>
 </head>
 <body>
   <button type="button" class="skip-link" id="skip-card">Skip to the Christmas card</button>
@@ -1614,13 +1614,13 @@ input[type='range'] { width: 100%; margin: 18px 0 8px; accent-color: #58705b; cu
 .photo-editor small, .photo-note { color:#50584c; font-size:.8rem; line-height:1.55; }
 .photo-note { margin:.4rem 0; }
 .gift-photo { margin:1.2rem 0; width:100%; }
-.gift-photo canvas { display:block; width:100%; height:220px; border-radius:.6rem; touch-action:pan-y; cursor:grab; }
+.gift-photo canvas { display:block; width:100%; height:300px; border-radius:.6rem; touch-action:pan-y; cursor:grab; }
 .photo-view-controls { display:flex; flex-wrap:wrap; gap:1rem; text-align:left; margin-top:.8rem; }
 .photo-view-controls label { display:grid; gap:.4rem; flex:1 1 140px; min-width:0; font-size:.8rem; }
 .photo-view-controls select { width:100%; padding:.6rem; border:1px solid #bdb198; border-radius:.3rem; background:#f8f3e8; color:#243b2d; font:inherit; }
 .photo-view-controls input { width:100%; accent-color:#326446; min-height:32px; }
 [hidden] { display:none !important; }
-@media (max-width:440px) { .gift-photo canvas { height:210px; } .photo-editor-actions button { width:100%; } }
+@media (max-width:440px) { .gift-photo canvas { height:clamp(220px, 33dvh, 280px); } .photo-editor-actions button { width:100%; } }
 .photo-credit { font-size:.75rem; line-height:1.5; margin:.7rem 0; color:#53624e; }
 .photo-credit a { color:inherit; text-decoration:underline; text-underline-offset:.15em; }
 ```

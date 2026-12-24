@@ -259,7 +259,7 @@ Lock {
 ```json
 {
   "name": "christmas2026",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "private": true,
   "type": "module",
   "scripts": {
