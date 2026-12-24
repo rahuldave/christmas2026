@@ -101,7 +101,7 @@ async function compareScenes(page, base) {
 async function musicChecks(page, name, base) {
   check((await page.evaluate(() => christmasApp.snapshot().music)).state === 'not-started', name + ' waits for the recipient before starting audio');
   await page.bringToFront();
-  await page.getByRole('button', { name: 'Make it yours' }).click();
+  await page.getByRole('button', { name: 'Edit this card' }).click();
   await page.getByLabel('Christmas music').selectOption('2');
   await page.getByRole('button', { name: 'Preview music', exact: true }).click();
   try {

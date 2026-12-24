@@ -9,6 +9,14 @@ pub fn open_card(reduced: bool) -> u64 {
 @export("close_card")
 pub fn close_card(handle: u64) -> bool { std.hot.try_box_drop<Scene>(handle) }
 
+@export("reset_card")
+pub fn reset_card(handle: u64, reduced: bool) -> bool {
+    let .Some(s) = std.hot.try_box_take<Scene>(handle) else { return false }
+    let fresh = Scene { card: default_card(), paused: reduced, shader: move s.shader }
+    std.hot.box_put<Scene>(handle, move fresh)
+    true
+}
+
 // Error codes: 0 success, 1 invalid card, 2 unavailable handle, 3 short output buffer.
 @export("set_card")
 pub fn set_card(handle: u64, data: [u8]) -> u32 {

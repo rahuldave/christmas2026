@@ -5,7 +5,7 @@ Package {
     deps: [Dep { name: "shader", source: .Blood }, Dep { name: "math", source: .Blood }]
     caps: [.Fs, .Env, .Stdio]
     ffi: Ffi { symbols: [
-        "open_card", "close_card", "set_card", "read_card", "scene_frame",
+        "open_card", "close_card", "reset_card", "set_card", "read_card", "scene_frame",
         "scene_drag", "scene_action", "scene_pick", "scene_snapshot",
         "project_gift", "snow_point"
     ] }

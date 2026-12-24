@@ -4,8 +4,8 @@
   "clang": "Homebrew clang version 20.1.3",
   "linker": "LLD 22.1.2 (https://github.com/rust-lang/llvm-project.git 1cb4e3833c1919c2e6fb579a23ac0e2b22587b7e)",
   "wasm": {
-    "bytes": 521152,
-    "sha256": "4d104f66975b144ba7e9cd61cc3747263739e9652f95249724ee2a45fae6705d"
+    "bytes": 521198,
+    "sha256": "65f6436156b802319e4f6975c6f7d9f53f06ad39041025cadc7829c5e071a681"
   },
   "webgl": {
     "sha256": "703fceb25b4c32e17dec18fee7d3d94e8fb348675964134a9023ae1e8b949937",
@@ -18,7 +18,7 @@
   "inputs": [
     {
       "path": "package.blood",
-      "sha256": "b3a2c8f6f393c608ddb6cf7f87443744bdc0d07879545193347083dbf0d7724b"
+      "sha256": "1c36215384b785e4d42d6e45fa1f0e1fb4658c7e6c3c9e96bbbb331a9bfa18e7"
     },
     {
       "path": "package.lock",
@@ -30,7 +30,7 @@
     },
     {
       "path": "browser.blood",
-      "sha256": "5ba597cff3f151cbb12e5a7245882934db123098dd95f0e2c56518acc57f1875"
+      "sha256": "4d3dd95ccf97633d6335c42e436534b89294d955d2738e6222131adba5528d20"
     },
     {
       "path": "main.blood",
@@ -58,7 +58,7 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "4ba2e515e350e099ee6dc4418b3bf3ea8ff4325e83e00b1f43247a1b76ac25b0"
+      "sha256": "813bba011105b4222cf1a5214a3cac2f01765cfe80ad4be62baab4e23568e392"
     }
   ],
   "exports": [
@@ -77,6 +77,7 @@
     "scene_pick",
     "set_card",
     "snow_point",
+    "reset_card",
     "scene_drag"
   ]
 }

@@ -1,32 +1,287 @@
 ---
-title: Choose and play Christmas music
+title: Choose and play a short Christmas tune
 ---
 
-The card can carry a short **Jingle Bells** or **Silent Night** excerpt. Music is off by default. In the editor, choose a tune and use **Preview music** to listen. The button becomes **Stop music** while it plays.
+The editor offers **No music**, **Jingle Bells**, and **Silent Night**. A saved tune choice travels in the card link. The recipient must choose **Play**. Opening a card never starts sound by itself.
 
-After **Preview my card** saves the choice, the recipient sees a Play button and a **Download MIDI** link. Playback starts only after a tap or click. Opening a card never starts music by itself. A hidden or closed page stops the tune.
+The downloads are MIDI files. MIDI stores which notes to play and when, rather than a recording. The browser reads those files and plays a quiet music-box sound.
 
-MIDI stores note and timing instructions. The browser turns those instructions into a quiet music box sound through Web Audio. The app uses no recordings. Music is not included in a downloaded PNG.
+Use the [local app](run.md), choose **Make your own**, select a tune, preview it, and save the card. Open its share link in a fresh tab and check that the tune waits for Play.
 
 ## Identify the scores
 
-The excerpts come from identified public-domain printed editions, each more than 95 years old. `music/scores.json` records the source, scan URL, tempo, and notes.
+The notes come from these identified public-domain printed scores. They are short melody excerpts without accompaniment.
 
-The top voice is the uppermost musical line in the printed score.
-
-| Choice | Tune | MIDI duration |
+| Choice | Printed source and excerpt | Length and download |
 |---|---|---|
-| 0 | No music | No file |
-| 1 | Jingle Bells | About 9.23 seconds |
-| 2 | Silent Night | About 8 seconds |
+| Jingle Bells | *Songs of Service* (1918), no. 139, printed page 226. James Pierpont; arrangement by Henry S. Sawyer, copyright 1911. First two chorus bars, repeated once. | About 9.23 seconds. [Download MIDI](https://rahuldave.com/christmas2026/music/jingle-bells.mid). |
+| Silent Night | *Carols for Christmas Tide* (1859), edited by J. Freeman Young, no. 1, page 3. Melody by Franz Xaver Gruber. Opening two bars. | 8 seconds. [Download MIDI](https://rahuldave.com/christmas2026/music/silent-night.mid). |
 
-**Jingle Bells** uses *Songs of Service* (1918), number 139, printed page 226. The melody is by James Pierpont, in Henry S. Sawyer's arrangement dated 1911. The excerpt is the top voice of the first two chorus bars, repeated once, without accompaniment. [Read the catalogue entry](https://hymnary.org/hymn/SoS1918/139) or [the printed score](https://hymnary.org/page/fetch/SoS1918/228/high/139).
+Both excerpts use the top voice, meaning the uppermost melody line on the printed page. The Jingle Bells [catalogue entry](https://hymnary.org/hymn/SoS1918/139) and [score scan](https://hymnary.org/page/fetch/SoS1918/228/high/139) identify its edition. The Silent Night [source page](https://www.hymnsandcarolsofchristmas.com/Hymns_and_Carols/silent_night_holy_night.htm) and [1859 scan](https://www.hymnsandcarolsofchristmas.com/Hymns_and_Carols/Images/JF_Young/C-Tide-03-High.jpg) identify its edition.
 
-**Silent Night** uses *Carols for Christmas Tide* (1859), edited by J. Freeman Young, number 1, page 3. The melody is by Franz Xaver Gruber. The excerpt is the top voice of the opening two bars, without accompaniment. [Read the source entry](https://www.hymnsandcarolsofchristmas.com/Hymns_and_Carols/silent_night_holy_night.htm) or [the 1859 score page](https://www.hymnsandcarolsofchristmas.com/Hymns_and_Carols/Images/JF_Young/C-Tide-03-High.jpg).
+`music/scores.json` keeps the source credit beside each transcription. For example:
 
-You can [download Jingle Bells as MIDI](https://rahuldave.com/christmas2026/music/jingle-bells.mid) or [download Silent Night as MIDI](https://rahuldave.com/christmas2026/music/silent-night.mid).
+<!-- SNIPPET: music/scores.json -->
+```json
+    "source": "Songs of Service (1918), no. 139, printed page 226. James Pierpont; arrangement by Henry S. Sawyer, copyright 1911.",
+    "excerpt": "Top voice of the first two chorus bars, repeated once. No accompaniment.",
+    "url": "https://hymnary.org/hymn/SoS1918/139",
+    "scan": "https://hymnary.org/page/fetch/SoS1918/228/high/139",
+    "year": 1918
+```
+<!-- END SNIPPET: music/scores.json -->
 
-[Download scores.json](source/music/scores.json.txt).
+The same file records each note as a pair:
+
+<!-- SNIPPET: music/scores.json -->
+```json
+    "notes": [
+      [
+        71,
+        0.5
+      ],
+      [
+        71,
+        0.5
+      ],
+      [
+        71,
+        1
+      ],
+```
+<!-- END SNIPPET: music/scores.json -->
+
+The first number in each pair is the MIDI pitch. The second is its length measured in quarter-note beats. The `bpm` field gives the number of those beats per minute. The complete score data, including both source credits, is at the end of this chapter.
+
+## Keep the choice in the card
+
+Blood stores a whole number for the choice:
+
+<!-- SNIPPET: model.blood -->
+```blood
+    pub palette: u32
+    pub snow: f32
+    pub lights: bool
+    pub seed: u32
+    pub music: u32 = 0
+```
+<!-- END SNIPPET: model.blood -->
+
+Zero is the default. The browser's matching table gives each choice its title and file:
+
+<!-- SNIPPET: web/music.js -->
+```javascript
+export const TUNES = Object.freeze([
+  { id: 0, title: 'No music', file: null },
+  { id: 1, title: 'Jingle Bells', file: 'music/jingle-bells.mid' },
+  { id: 2, title: 'Silent Night', file: 'music/silent-night.mid' },
+]);
+```
+<!-- END SNIPPET: web/music.js -->
+
+The [URL writer](sharing.md#encode-the-values) adds music as an optional eleventh value. Old ten-value links stay silent. The link contains the selection only, not the file bytes or whether the sender was playing it.
+
+Starting a fresh card stops playback and returns the choice to **No music**.
+
+The player lives in JavaScript because browser sound belongs to the page. Blood continues to store and validate the saved choice.
+
+## Build the MIDI files
+
+`tools/music.mjs` reads `music/scores.json` during `npm run build`. To rebuild only these files from the project root, run:
+
+```sh
+node --input-type=module -e 'import { buildMusic } from "./tools/music.mjs"; buildMusic(process.cwd())'
+```
+
+The writer checks the identified score year and prepares timing information:
+
+<!-- SNIPPET: tools/music.mjs -->
+```javascript
+  for (const score of scores) {
+    if (![1, 2].includes(score.id) || score.year > 1930) throw Error('Use an identified score at least 95 years old.');
+    const tempo = Math.round(60000000 / score.bpm);
+    const track = [...text(3, score.title), ...text(2, score.source + ' ' + score.url),
+      0, 255, 81, 3, (tempo >> 16) & 255, (tempo >> 8) & 255, tempo & 255,
+      0, 255, 88, 4, score.meter[0], Math.log2(score.meter[1]), 24, 8,
+      0, 192, 10]; // General MIDI music box, channel 1.
+```
+<!-- END SNIPPET: tools/music.mjs -->
+
+MIDI tempo uses microseconds per quarter note. The file also records the title, source, time signature, and General MIDI music-box instrument choice.
+
+Each score note becomes a start and an end event:
+
+<!-- SNIPPET: tools/music.mjs -->
+```javascript
+    for (const [pitch, beats] of score.notes) {
+      if (!Number.isInteger(pitch) || pitch < 21 || pitch > 108 || !Number.isInteger(beats * 480) || beats <= 0) throw Error('Invalid score note.');
+      track.push(0, 144, pitch, 72, ...vlq(beats * 480), 128, pitch, 0);
+    }
+    track.push(0, 255, 47, 0);
+    const header = Buffer.from([77,84,104,100,0,0,0,6,0,0,0,1,1,224,77,84,114,107,0,0,0,0]);
+    header.writeUInt32BE(track.length, 18);
+    writeFileSync(join(root, 'web/music', score.file), Buffer.concat([header, Buffer.from(track)]));
+```
+<!-- END SNIPPET: tools/music.mjs -->
+
+The MIDI file divides a quarter note into 480 ticks. Multiplying `beats` by 480 gives the event's duration. The check rejects pitches outside the chosen range and durations that do not fit an exact tick count.
+
+The output uses Standard MIDI format 0, with one track holding the melody and timing information. The browser player uses its own music-box sound, so it does not need an external instrument file.
+
+## Read and schedule the notes
+
+`web/music.js` reads only the small, one-note-at-a-time files supplied with this app. It checks the header, format, track count, and byte limit:
+
+<!-- SNIPPET: web/music.js -->
+```javascript
+export function readMidi(input) {
+  const bytes = new Uint8Array(input);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const fail = () => { throw Error('The Christmas tune could not be read.'); };
+  if (bytes.length < 26 || bytes.length > 16384) fail();
+  const tag = at => String.fromCharCode(...bytes.slice(at, at + 4));
+  if (tag(0) !== 'MThd' || view.getUint32(4) !== 6 || view.getUint16(8) !== 0
+    || view.getUint16(10) !== 1 || tag(14) !== 'MTrk' || view.getUint32(18) !== bytes.length - 22) fail();
+  const division = view.getUint16(12);
+  if (!division || division & 32768) fail();
+```
+<!-- END SNIPPET: web/music.js -->
+
+The reader refuses files above 16,384 bytes, more than 256 notes, or more than 60 seconds. It also refuses overlapping notes, missing note endings, and unfinished tracks. It is not a general MIDI player.
+
+A start event records the note. Its matching end event gives the duration:
+
+<!-- SNIPPET: web/music.js -->
+```javascript
+    if (kind === 9 && b) {
+      if (active.size || notes.length >= 256) fail();
+      active.set(a, { note: a, start: seconds, velocity: b / 127 });
+    } else if (kind === 8 || (kind === 9 && !b)) {
+      const note = active.get(a);
+      if (!note || seconds <= note.start) fail();
+      notes.push({ ...note, duration: seconds - note.start }); active.delete(a);
+    } else if (kind !== 12) fail();
+  }
+  if (!ended || !notes.length) fail();
+  return { notes, duration: seconds };
+```
+<!-- END SNIPPET: web/music.js -->
+
+The returned `notes` list contains pitch, start time, duration, and strength. `scheduleMidi` sends those times to the browser's audio clock:
+
+<!-- SNIPPET: web/music.js -->
+```javascript
+export function scheduleMidi(context, midi, destination = context.destination, start = context.currentTime + 0.04, volume = 0.15) {
+  const nodes = [], sources = [];
+  for (const note of midi.notes) {
+    const when = start + note.start, end = when + note.duration;
+    const frequency = 440 * 2 ** ((note.note - 69) / 12);
+    const envelope = context.createGain();
+    envelope.gain.setValueAtTime(0, when);
+    envelope.gain.linearRampToValueAtTime(volume * note.velocity, when + 0.008);
+    envelope.gain.exponentialRampToValueAtTime(Math.max(0.0001, volume * note.velocity * 0.15), end);
+    envelope.gain.linearRampToValueAtTime(0, end + 0.12);
+    envelope.connect(destination); nodes.push(envelope);
+```
+<!-- END SNIPPET: web/music.js -->
+
+An audio context is the browser object that manages sounds and their clock. `when` and `end` are positions on that clock. The gain envelope is the rise and fall in loudness, so each note starts softly and fades.
+
+The sound uses a sine wave plus a quieter wave one octave above it:
+
+<!-- SNIPPET: web/music.js -->
+```javascript
+    for (const [ratio, level] of [[1, 1], [2, 0.18]]) {
+      const oscillator = context.createOscillator(), gain = context.createGain();
+      oscillator.type = 'sine'; oscillator.frequency.value = frequency * ratio;
+      gain.gain.value = level; oscillator.connect(gain); gain.connect(envelope);
+      oscillator.start(when); oscillator.stop(end + 0.13);
+      sources.push(oscillator); nodes.push(oscillator, gain);
+    }
+```
+<!-- END SNIPPET: web/music.js -->
+
+An oscillator produces a repeating wave. All pitches and durations still come from the MIDI file. The code chooses only the sound used to play them.
+
+Stopping cancels sources and disconnects the sound objects:
+
+<!-- SNIPPET: web/music.js -->
+```javascript
+  return () => {
+    for (const source of sources) { try { source.stop(); } catch {} }
+    for (const node of nodes) node.disconnect();
+  };
+```
+<!-- END SNIPPET: web/music.js -->
+
+This cleanup prevents an old preview from continuing under a new tune.
+
+## Start only after a request
+
+The player starts or resumes its audio context inside the click handler, before fetching a file:
+
+<!-- SNIPPET: web/music.js -->
+```javascript
+    async play(id) {
+      const tune = TUNES.find(tune => tune.id === id && tune.file);
+      if (!tune) { stop(); return; }
+      stop();
+      const request = token;
+      // Start/resume the context within the user's click, before fetching the score.
+      const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
+      if (!Audio) throw Error('This browser cannot play the Christmas tune.');
+      context ||= new Audio();
+      const resumed = context.resume();
+      loading = true; onChange();
+```
+<!-- END SNIPPET: web/music.js -->
+
+Browsers such as iPhone Safari tie permission to play sound to a user action. Starting the audio context before the fetch keeps that connection to the click. The player does not try to bypass that rule.
+
+Once the file arrives, it schedules the notes and sets an automatic stop:
+
+<!-- SNIPPET: web/music.js -->
+```javascript
+        let midi = cache.get(id);
+        if (!midi) {
+          const response = await fetch(new URL(tune.file + '?v=1.1.1', import.meta.url));
+          if (!response.ok) throw Error('The Christmas tune could not load.');
+          midi = readMidi(await response.arrayBuffer()); cache.set(id, midi);
+        }
+        await resumed;
+        if (request !== token) return;
+        cancel = scheduleMidi(context, midi);
+        playing = id; loading = false; onChange();
+        timer = setTimeout(stop, (midi.duration + 0.3) * 1000);
+      } catch (error) { if (request === token) stop(); throw error; }
+```
+<!-- END SNIPPET: web/music.js -->
+
+`cache` keeps a tune already read. The player compares `request` with `token`. If the visitor clicks Stop during a download, that comparison prevents playback when the fetch finishes.
+
+The stop function cancels the pending request too:
+
+<!-- SNIPPET: web/music.js -->
+```javascript
+  function stop() {
+    token++; clearTimeout(timer); cancel?.(); cancel = undefined;
+    if (context?.state === 'running') context.suspend().catch(() => {});
+    playing = 0; loading = false; onChange();
+  }
+```
+<!-- END SNIPPET: web/music.js -->
+
+The page calls it when the visitor stops playback, changes or saves a choice, closes the editor, changes cards, hides the page, or leaves. Final cleanup also closes the audio context.
+
+Try starting a preview, then closing the editor. It should stop immediately. Open the shared link in another tab. The chosen tune should be available but silent until you press Play.
+
+## Read the complete files
+
+The excerpts above come from these files. Each listing below is the whole file used by the build. You can also download it as plain text.
+
+### music/scores.json
+
+[Download music/scores.json](source/music/scores.json.txt).
 
 <!-- SOURCE: music/scores.json -->
 ```json
@@ -189,29 +444,9 @@ You can [download Jingle Bells as MIDI](https://rahuldave.com/christmas2026/musi
 ```
 <!-- END SOURCE: music/scores.json -->
 
-## Keep the choice in the card
+### tools/music.mjs
 
-Blood stores the choice in `Card.music`. The [URL encoder](sharing.md) appends it as an optional eleventh value only when a tune is selected. Existing ten-value links still work and select no music. The choice is saved; the current playing or stopped state is not.
-
-The link contains the card's messages and music number. Anyone with the full link can read them. Encoding and compression do not encrypt the text. The MIDI files come from the same website as the card and do not contain the personal messages.
-
-## Build the MIDI files
-
-After [installing the project tools](run.md), run this from the project root:
-
-```sh
-npm run build
-```
-
-`tools/build.mjs` calls `buildMusic` from `tools/music.mjs`. The helper reads the score records and writes `web/music/jingle-bells.mid` and `web/music/silent-night.mid`. The site assembler includes both files.
-
-Each output is a Standard MIDI format 0 file, with one track and 480 timing ticks per quarter note. A tick is the unit used to place an event on the file's timeline. Each score entry supplies a MIDI pitch number and a duration in quarter-note beats.
-
-The writer adds the title, source credit, tempo, time signature, and music box instrument choice. It then writes a note-on event and a note-off event for each note. Its variable-length number encoding uses more bytes for larger time intervals. The track ends with an explicit end event.
-
-The writer checks the two choice numbers and requires source dates from 1930 or earlier. It accepts MIDI pitches from 21 through 108. Durations must be positive and fit a whole number of timing ticks.
-
-[Download music.mjs](source/tools/music.mjs.txt).
+[Download tools/music.mjs](source/tools/music.mjs.txt).
 
 <!-- SOURCE: tools/music.mjs -->
 ```javascript
@@ -248,23 +483,9 @@ export function buildMusic(root) {
 ```
 <!-- END SOURCE: tools/music.mjs -->
 
-## Read and schedule the notes
+### web/music.js
 
-`readMidi` in `web/music.js` reads the single-track melody files produced by the build. It checks the header and track length, then converts timed note events into start times and durations in seconds. It accepts at most 16,384 bytes, 256 notes, and 60 seconds. Overlapping notes and unfinished notes are rejected.
-
-An audio context is the browser object used to create sounds and schedule when they play. `scheduleMidi` turns each MIDI pitch into a frequency. It creates a sine tone at the note's frequency and a quieter sine tone at twice that frequency. A gain control raises and lowers the volume around each note. Each note's pitch and duration come from the selected MIDI file.
-
-The function schedules notes against the audio context's clock, so JavaScript timers do not set individual note times. It returns a cleanup function that stops scheduled sounds and disconnects their nodes.
-
-## Start only after a request
-
-`createMusicPlayer` opens or resumes the audio context inside the visitor's click handler, before fetching the MIDI. It caches decoded files for later requests. `TUNES` maps the three choice numbers to their labels and download paths.
-
-A request counter prevents a pending MIDI load from starting playback after **Stop**. Stopping changes the counter and cancels scheduled sounds. Closing the player also closes its audio context. A timer stops the short excerpt after it finishes.
-
-The [page controller](page.md#choose-and-play-music) connects these methods to the editor and recipient controls. It stops playback when the tune changes, a new card opens, or the page becomes hidden. Returning to the page does not resume music automatically.
-
-[Download music.js](source/web/music.js.txt).
+[Download web/music.js](source/web/music.js.txt).
 
 <!-- SOURCE: web/music.js -->
 ```javascript
@@ -377,7 +598,7 @@ export function createMusicPlayer(onChange = () => {}) {
       try {
         let midi = cache.get(id);
         if (!midi) {
-          const response = await fetch(new URL(tune.file + '?v=1.1.0', import.meta.url));
+          const response = await fetch(new URL(tune.file + '?v=1.1.1', import.meta.url));
           if (!response.ok) throw Error('The Christmas tune could not load.');
           midi = readMidi(await response.arrayBuffer()); cache.set(id, midi);
         }
@@ -394,5 +615,3 @@ export function createMusicPlayer(onChange = () => {}) {
 }
 ```
 <!-- END SOURCE: web/music.js -->
-
-The [testing page](tests.md#check-the-midi-files) covers note-by-note checks, malformed files, browser controls, and rendered audio samples.

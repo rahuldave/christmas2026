@@ -2,19 +2,593 @@
 title: Test the compiled app and its website
 ---
 
-The project tests Blood logic, compiled WebAssembly exports, link handling, and the running website. The browser tests use the built app, not a JavaScript replacement for the Blood model.
+The tests run Blood code, call the compiled WebAssembly (Wasm) file, and operate the website. Wasm is compiled code that a browser can run. They check inputs, visible results, and failures such as losing graphics access while saving a picture.
 
-Run the complete verification from the project root:
+From the project root, run:
 
 ```sh
 npm run verify
 ```
 
+For installation and the Linux helper command, use [Run the checks](run.md#run-the-checks). The verification starts temporary browser servers and closes them when done.
+
 ## Run Blood tests without cached verdicts
 
-`tools/verify.mjs` sets `BLOOD_NO_VERDICT_CACHE=1` for the native Blood tests. It then runs `blood check` and `blood lint`, builds the native shader preparation program, and compiles the Wasm module.
+`tools/verify.mjs` refreshes the shader constant and runs fresh Blood tests:
 
-The model tests cover text limits, Unicode, invalid numbers, camera movement, clock changes, pause, shake, gift flags, projection, picking, particle positions, buffer lengths, and music choices. They also exercise the exported handle functions and shader layout.
+<!-- SNIPPET: tools/verify.mjs -->
+```javascript
+run('node', ['tools/build.mjs', '--source-only'], root);
+run(blood, ['pkg', 'fetch'], root);
+run(blood, ['test', '--engine', 'native'], root, { ...process.env, BLOOD_NO_VERDICT_CACHE: '1' });
+run(blood, ['check'], root);
+run(blood, ['lint'], root);
+run('node', ['tools/build.mjs'], root);
+run('npm', ['test'], root);
+```
+<!-- END SNIPPET: tools/verify.mjs -->
+
+`BLOOD_NO_VERDICT_CACHE=1` prevents Blood from reusing an earlier pass result. `--engine native` runs the tests as programs for the build computer. Verification then checks and lints Blood, builds and runs shader preparation, compiles Wasm, and runs the JavaScript tests.
+
+A Blood test states an input and checks the expected result. Here is a small test from `model_tests.blood`:
+
+<!-- SNIPPET: model_tests.blood -->
+```blood
+test "card text limits count Unicode characters" {
+    assert text_fits("雪🎄", 2)
+    assert !text_fits("雪🎄", 1)
+    let c = default_card()
+    c.recipient = "  "
+    assert !valid_card(c)
+    c.recipient = "雪"
+    assert valid_card(c)
+    c.greeting = std.text.join(["a" for _i in 0..281], "")
+    assert !valid_card(c)
+}
+```
+<!-- END SNIPPET: model_tests.blood -->
+
+`assert` fails the test if its condition is false. The first two checks show that these two Unicode code points fit a limit of two but not one. A blank recipient and a 281-character greeting must fail validation.
+
+Another test checks a paused clock:
+
+<!-- SNIPPET: model_tests.blood -->
+```blood
+test "pause stops time and shake decay" {
+    let s = Scene.new(true)?
+    s.shake = 0.8
+    s.advance(0.0)
+    s.advance(0.1)
+    assert s.time == 0.0 && s.shake == 0.8
+    assert s.act(2, 0.0)
+    s.advance(0.2)
+    assert s.time > 0.09 && s.shake < 0.8
+}
+```
+<!-- END SNIPPET: model_tests.blood -->
+
+`Scene.new(true)` starts paused. Advancing time must leave both animation time and shake unchanged. Action 2 resumes it. The next step must move time forward and reduce the shake.
+
+The remaining model tests cover invalid numbers, camera limits, backwards timestamps, shake, zoom, opened presents, and fresh-card resets. They also check clicks, canvas positions, particles, scene handles, output lengths, the byte layout for drawing settings, and music choices. Full source is below.
+
+## Execute the Wasm exports in Node.js
+
+Native tests do not prove that the browser build works. `tests/wasm.test.mjs` opens `web/app.wasm` through the same wrapper used by the page:
+
+<!-- SNIPPET: tests/wasm.test.mjs -->
+```javascript
+const bytes = readFileSync(new URL('../web/app.wasm', import.meta.url));
+const open = options => openBlood({ bytes, ...options });
+```
+<!-- END SNIPPET: tests/wasm.test.mjs -->
+
+It first checks that the module is valid and matches the build record. It must have no imports, meaning it needs no services from the page. It also checks the recorded input fingerprints and generated WebGL shader.
+
+This test writes Unicode text and music choices into the real compiled module:
+
+<!-- SNIPPET: tests/wasm.test.mjs -->
+```javascript
+test('Wasm owns the card and round trips Unicode messages', async () => {
+  const core = await open();
+  try {
+    assert.equal(core.card.recipient, 'You');
+    const card = { ...core.card, recipient: 'Mira 🎄', memory: 'A walk in the snow.\n谢谢。', lights: false, palette: 2, music: 2 };
+    core.setCard(card);
+    assert.deepEqual(core.card, card);
+    assert.equal(core.snapshot().lights, false);
+    assert.equal(core.snapshot().palette, 2);
+  } finally { core.close(); }
+});
+```
+<!-- END SNIPPET: tests/wasm.test.mjs -->
+
+Reading `core.card` must return the same values. The scene snapshot must also reflect the new lights and palette. `finally` closes the scene even if a check fails.
+
+The drawing test examines actual bytes rather than only their length:
+
+<!-- SNIPPET: tests/wasm.test.mjs -->
+```javascript
+    const { frame, params } = core.frame(1, 900, 700, 1.5);
+    assert.equal(frame.length, 32); assert.equal(params.length, 32);
+    const f = new DataView(frame.buffer), p = new DataView(params.buffer);
+    assert.equal(f.getFloat32(0, true), 900); assert.equal(f.getFloat32(4, true), 700);
+    assert.equal(f.getFloat32(12, true), 1.5); assert.equal(f.getFloat32(24, true), 26);
+    assert.ok(Math.abs(p.getFloat32(0, true) + 0.16) < 1e-6);
+    assert.equal(p.getUint32(20, true), 1);
+    assert.equal(p.getUint32(24, true), 0);
+```
+<!-- END SNIPPET: tests/wasm.test.mjs -->
+
+`DataView` reads numbers at byte positions. These checks confirm the expected width, height, pixel density, seed, camera angle, lights, and palette. Both graphics buffers must be 32 bytes.
+
+The memory test warms up the module, then draws many more frames:
+
+<!-- SNIPPET: tests/wasm.test.mjs -->
+```javascript
+    for (let i = 0; i < 100; i++) core.frame(i / 30, 800, 600);
+    const warmed = core.memoryBytes;
+    for (let i = 100; i < 1500; i++) {
+      core.frame(i / 30, 800, 600);
+      if (i % 100 === 0) core.setCard(core.card);
+    }
+    assert.ok(core.memoryBytes <= warmed + 65536, `${warmed} grew to ${core.memoryBytes}`);
+  } finally { core.close(); }
+```
+<!-- END SNIPPET: tests/wasm.test.mjs -->
+
+It changes the card repeatedly too. Memory may grow by at most one 65,536-byte Wasm page after warm-up. Separate tests exercise drag, pause, shake, reset, and picking projected presents.
+
+
+A reset test changes the card and moves the scene, then calls `newCard()`:
+
+<!-- SNIPPET: tests/wasm.test.mjs -->
+```javascript
+      const originalCard = core.card, originalScene = core.snapshot();
+      core.setCard({ ...originalCard, recipient: 'Received name', memory: 'Private message', music: 2, palette: 2 });
+      core.drag(0.2, 0.1); core.action(5); core.action(1);
+      core.frame(1, 800, 600); core.frame(1.1, 800, 600);
+      core.newCard();
+      assert.deepEqual(core.card, originalCard);
+      assert.deepEqual(core.snapshot(), originalScene);
+      assert.equal(core.frame(2, 800, 600).params.length, 32);
+      for (let i = 0; i < 10; i++) core.newCard();
+      const warmed = core.memoryBytes;
+      for (let i = 0; i < 40; i++) core.newCard();
+      assert.ok(core.memoryBytes <= warmed + 65536, `${warmed} grew to ${core.memoryBytes}`);
+```
+<!-- END SNIPPET: tests/wasm.test.mjs -->
+
+The complete card and scene must match their original defaults, including the reduced-motion setting. Repeated resets must also keep memory within one extra 65,536-byte Wasm page after warm-up.
+
+## Test the link format
+
+`tests/card-codec.test.mjs` checks that writing and reading a card preserves its values with compression both enabled and disabled. It also checks Unicode, malformed data, unsupported versions, text limits, and the GitHub Pages path.
+
+A compressed input must not expand past the byte limit:
+
+<!-- SNIPPET: tests/card-codec.test.mjs -->
+```javascript
+test('a compressed card cannot expand beyond the byte limit', async () => {
+  const packed = await new Response(new Blob(['x'.repeat(100000)]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer();
+  const encoded = Buffer.from(packed).toString('base64url');
+  await assert.rejects(() => decodeCard(`#card=1z.${encoded}`), /too large/);
+});
+```
+<!-- END SNIPPET: tests/card-codec.test.mjs -->
+
+The input compresses 100,000 characters into a small payload. Reading it must reject the result as too large.
+
+Old links must remain readable and silent:
+
+<!-- SNIPPET: tests/card-codec.test.mjs -->
+```javascript
+  const legacy = ['Mira', 'Rahul', 'A greeting', 'Memory', 'Thanks', 'Wish', 0, 0.55, 1, 26];
+  const hash = '#card=1j.' + Buffer.from(JSON.stringify(legacy)).toString('base64url');
+  assert.equal((await decodeCard(hash)).music, 0);
+  const missing = example(); delete missing.music;
+  assert.equal(validateCard(missing).music, 0);
+```
+<!-- END SNIPPET: tests/card-codec.test.mjs -->
+
+Other checks keep HTML-shaped messages as text, preserve the first sent link after later edits, and retain the selected tune in new links.
+
+## Test picture text layout
+
+`tests/picture.test.mjs` gives the wrapping function a simple width measurement so line breaks are predictable:
+
+<!-- SNIPPET: tests/picture.test.mjs -->
+```javascript
+const context = { measureText: text => ({ width: Array.from(text).length * 10 }) };
+test('picture wrapping preserves paragraphs and splits long words', () => {
+  assert.deepEqual(wrap(context, 'A quiet day\n\nSnow', 80), ['A quiet', 'day', '', 'Snow']);
+  assert.deepEqual(wrap(context, 'abcdefghij', 40), ['abcd', 'efgh', 'ij']);
+});
+```
+<!-- END SNIPPET: tests/picture.test.mjs -->
+
+The expected list keeps the empty paragraph. It splits an overlong word into pieces that fit.
+
+A second test checks combined emoji and accented letters:
+
+<!-- SNIPPET: tests/picture.test.mjs -->
+```javascript
+test('picture wrapping keeps combined emoji and accents together', () => {
+  const family = '👨‍👩‍👧‍👦';
+  assert.deepEqual(wrap(context, family + family, 80), [family, family]);
+  assert.deepEqual(wrap(context, 'e\u0301e\u0301', 20), ['e\u0301', 'e\u0301']);
+});
+```
+<!-- END SNIPPET: tests/picture.test.mjs -->
+
+The layout tests check text wrapping in isolation. The browser suite separately downloads actual PNG files, checks their dimensions, and saves examples for inspection.
+
+## Check the MIDI files
+
+`tests/music.test.mjs` reads each generated file and compares it with the identified score data:
+
+<!-- SNIPPET: tests/music.test.mjs -->
+```javascript
+  test(score.title + ' is a real, bounded MIDI transcription of its old score', () => {
+    const bytes = readFileSync(new URL('../web/music/' + score.file, import.meta.url));
+    assert.equal(bytes.subarray(0, 4).toString(), 'MThd');
+    const midi = readMidi(bytes);
+    assert.deepEqual(midi.notes.map(note => note.note), score.notes.map(note => note[0]));
+    const expected = score.notes.reduce((sum, note) => sum + note[1], 0) * 60 / score.bpm;
+    assert.ok(Math.abs(midi.duration - expected) < 0.0001);
+    assert.ok(midi.duration >= 7.99 && midi.duration < 12);
+    assert.ok(score.year <= 1930);
+    assert.equal(TUNES[score.id].file, 'music/' + score.file);
+```
+<!-- END SNIPPET: tests/music.test.mjs -->
+
+`MThd` is the MIDI header. The pitch sequence must match the score, and the total duration must match its beat lengths and tempo. The tune table must point to that file.
+
+Further checks require continuous timing and reject damaged headers, oversized input, missing note endings, and unfinished tracks. The tests read and check the generated MIDI bytes.
+
+## Drive the website in browser engines
+
+`tools/test-browser.mjs` uses Playwright to click, type, drag, and download from the built website. It opens the shared link in a fresh recipient page:
+
+<!-- SNIPPET: tools/test-browser.mjs -->
+```javascript
+    await screenshot(page, 'edited-card.png');
+    await savePicture(page, 'webgpu');
+    const recipient = await context.newPage();
+    recipient.on('pageerror', error => errors.push(error.message));
+```
+<!-- END SNIPPET: tools/test-browser.mjs -->
+
+Keyboard navigation must keep that link intact through a reload:
+
+<!-- SNIPPET: tools/test-browser.mjs -->
+```javascript
+    await ready(recipient, link);
+    assert.equal(await recipient.locator('#recipient').innerText(), 'Mira 🎄');
+    await recipient.locator('#skip-card').focus();
+    await recipient.keyboard.press('Enter');
+    assert.equal(recipient.url(), link);
+    assert.equal(await recipient.evaluate(() => document.activeElement.id), 'card-letter');
+    await recipient.reload(); await recipient.locator('body[data-ready="true"]').waitFor();
+```
+<!-- END SNIPPET: tools/test-browser.mjs -->
+
+The recipient then opens the presents and starts a fresh card:
+
+<!-- SNIPPET: tools/test-browser.mjs -->
+```javascript
+    assert.deepEqual(await recipient.evaluate(() => christmasApp.snapshot().card), card);
+    check(true, 'Keyboard skip focuses the greeting and preserves the card link through reload');
+    for (let i = 0; i < 3; i++) {
+      await recipient.locator(`[data-gift="${i}"]`).click();
+      assert.equal(await recipient.locator('#gift-message').innerText(), card[['memory', 'thanks', 'wish'][i]]);
+      await recipient.getByRole('button', { name: 'Back to the globe' }).click();
+    }
+    check((await recipient.evaluate(() => christmasApp.snapshot().opened)) === 7, 'A fresh recipient opens every message from the URL');
+    await checkNewCard(recipient, base, first.card, 'Chromium');
+    await ready(recipient, link);
+    assert.deepEqual(await recipient.evaluate(() => christmasApp.snapshot().card), card);
+```
+<!-- END SNIPPET: tools/test-browser.mjs -->
+
+Before resetting, each present must show the message read from the link, and the opened flags must reach 7. The same link is opened again after the reset to confirm its original card is unchanged.
+
+
+The `checkNewCard` helper tests the two editor actions separately:
+
+<!-- SNIPPET: tools/test-browser.mjs -->
+```javascript
+  await activate(page.getByRole('button', { name: 'Edit this card' }));
+  assert.equal(await page.locator('#editor-dialog').getByLabel('To', { exact: true }).inputValue(), received.recipient);
+  assert.equal(page.url(), originalURL);
+  await activate(page.getByRole('button', { name: 'Close the card editor' }));
+  await activate(page.getByRole('button', { name: 'Make your own' }));
+  const fresh = await page.evaluate(() => christmasApp.snapshot());
+  assert.deepEqual(fresh.card, defaults);
+  assert.equal(fresh.opened, 0); assert.equal(fresh.shake, 0); assert.equal(fresh.music.playing, 0);
+  assert.equal(fresh.paused, await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches));
+  assert.ok(Math.abs(fresh.yaw + 0.16) < 1e-6 && Math.abs(fresh.pitch - 0.23) < 1e-6 && fresh.zoom === 1);
+  assert.equal(page.url(), new URL(base).origin + new URL(base).pathname);
+  assert.equal(await page.locator('#editor-dialog').getByLabel('To', { exact: true }).inputValue(), defaults.recipient);
+  check(true, label + ' Make your own clears the URL and received data; Edit this card keeps them');
+  await activate(page.getByRole('button', { name: 'Close the card editor' }));
+  await page.reload(); await page.locator('body[data-ready="true"]').waitFor();
+  assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), defaults);
+  check(true, label + ' reload after starting a new card cannot restore the received messages');
+```
+<!-- END SNIPPET: tools/test-browser.mjs -->
+
+**Edit this card** must keep the received values and address. **Make your own** must restore all defaults, stop music, reset the camera and presents, and clear the fragment and query. Reloading after closing the editor must keep that fresh card. The helper runs on desktop Chrome, phone touch input, Firefox, and WebKit.
+
+
+The browser suite also holds link work until after a fresh card starts:
+
+<!-- SNIPPET: tools/test-browser.mjs -->
+```javascript
+      if (operation === 'preview') await page.getByRole('button', { name: 'Close the card editor' }).click();
+      await page.getByRole('button', { name: 'Make your own' }).click();
+      await page.evaluate(name => cardStreams[name].release(), stream);
+      await page.waitForFunction(name => cardStreams[name].flushed, stream);
+      await page.waitForTimeout(100);
+      assert.equal(page.url(), new URL(base).origin + new URL(base).pathname);
+      assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), defaults);
+      assert.equal(await page.locator('#editor-dialog').getByLabel('To', { exact: true }).inputValue(), defaults.recipient);
+      assert.equal(await page.locator('#share-dialog').evaluate(dialog => dialog.open), false);
+      assert.equal(await page.locator('#share-url').inputValue(), '');
+      check(true, 'A delayed ' + operation + ' cannot restore old messages or a URL after Make your own');
+```
+<!-- END SNIPPET: tools/test-browser.mjs -->
+
+The same check runs for sharing, previewing, and decoding a compressed link. The delayed work must leave the default card, base address, empty share field, and fresh editor unchanged.
+
+Another branch types a new name while preview is still waiting:
+
+<!-- SNIPPET: tools/test-browser.mjs -->
+```javascript
+      if (operation === 'edited-preview') {
+        await page.locator('#editor-dialog').getByLabel('To', { exact: true }).fill('Newer typed name');
+        await page.evaluate(name => cardStreams[name].release(), stream);
+        await page.waitForFunction(name => cardStreams[name].flushed, stream);
+        await page.waitForFunction(() => document.getElementById('editor-error').textContent.includes('draft changed'));
+        assert.equal(page.url(), base + hash);
+        assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), received);
+        assert.equal(await page.locator('#editor-dialog').evaluate(dialog => dialog.open), true);
+        assert.equal(await page.locator('#editor-dialog').getByLabel('To', { exact: true }).inputValue(), 'Newer typed name');
+        check(true, 'Typing during a pending preview keeps the latest draft and the current card intact');
+```
+<!-- END SNIPPET: tools/test-browser.mjs -->
+
+The editor must keep the newer name and ask for another preview. The previous card and address must stay unchanged until that newer draft is saved.
+
+A separate check clears the fragment directly:
+
+<!-- SNIPPET: tools/test-browser.mjs -->
+```javascript
+    await page.evaluate(() => { location.hash = ''; });
+    await page.waitForFunction(() => christmasApp.snapshot().card.recipient === 'You');
+    assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), defaults);
+    assert.equal(new URL(page.url()).hash, '');
+    check(true, 'Clearing the fragment directly resets the visible card too');
+```
+<!-- END SNIPPET: tools/test-browser.mjs -->
+
+The visible card must return to its defaults too.
+
+The suite separately delays `app.js` and `app.wasm` to test the skip button before either file has finished loading:
+
+<!-- SNIPPET: tools/test-browser.mjs -->
+```javascript
+  for (const asset of ['app.js', 'app.wasm']) {
+    const loading = await context.newPage();
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    try {
+      await loading.route('**/' + asset + '*', async route => { await gate; await route.continue(); });
+      const requested = loading.waitForRequest('**/' + asset + '*');
+      await loading.goto(base + hash, { waitUntil: 'commit' });
+      await requested;
+      await loading.locator('#skip-card').focus(); await loading.keyboard.press('Enter');
+      assert.equal(loading.url(), base + hash);
+      if (asset === 'app.wasm') assert.equal(await loading.evaluate(() => document.activeElement.id), 'card-letter');
+      release();
+      await loading.locator('body[data-ready="true"]').waitFor();
+      assert.equal(await loading.evaluate(() => christmasApp.snapshot().card.recipient), card.recipient);
+      check(true, 'Keyboard skip preserves the personal URL while ' + asset + ' is still loading');
+    } finally { release(); await loading.close(); }
+  }
+```
+<!-- END SNIPPET: tools/test-browser.mjs -->
+
+`gate` is the test's waiting point. The request handler waits there before allowing the delayed file through. After Enter, the address must still hold the same card. When JavaScript is ready but Wasm is waiting, the letter must also have focus. The test releases the delayed file and checks that the same recipient loads.
+
+The suite also tests keyboard controls, editor changes, clipboard copying, the explicit illustration, reduced motion, and phone-sized touch input. It checks long Unicode greetings in PNG downloads and prevents horizontal page overflow.
+
+On a WebGPU run, it deliberately loses the device while picture capture waits:
+
+<!-- SNIPPET: tools/test-browser.mjs -->
+```javascript
+      await lossPage.evaluate(() => {
+        const device = window.pictureTestDevice;
+        device.queue.onSubmittedWorkDone = () => {
+          device.destroy();
+          return Promise.reject(Error('Forced device loss during picture export'));
+        };
+      });
+      await savePicture(lossPage, 'recovered');
+      assert.deepEqual(await lossPage.evaluate(() => christmasApp.snapshot().card), card);
+      check((await lossPage.evaluate(() => christmasApp.snapshot().renderer)) === 'webgl',
+        'A GPU lost during picture export retries with the same 3D scene in WebGL and preserves every message');
+      report.pictureLossRecovery = true;
+```
+<!-- END SNIPPET: tools/test-browser.mjs -->
+
+The download must recover through WebGL 2 and preserve every card field. This tests the failure that could otherwise replace a 3D picture with a blank or different image.
+
+Another touch test loses the graphics device during a drag. It checks that the replacement canvas permits vertical scrolling, then finishes the gesture and opens a present by touch. Closing a present must restore focus to its opener.
+
+When WebGPU is available, the suite draws an 8 by 8 image and compares it with Blood's CPU reference:
+
+<!-- SNIPPET: tools/test-browser.mjs -->
+```javascript
+  const differences = actual.map((value, i) => Math.abs(value - reference[i]));
+  const mean = differences.reduce((a, b) => a + b, 0) / differences.length;
+  const max = Math.max(...differences);
+  check(mean < 3 && max < 30, `Actual GPU agrees with Blood CPU reference: mean ${mean.toFixed(3)}, max ${max}`);
+  report.gpuReference = { mean, max, pixels: 64 };
+```
+<!-- END SNIPPET: tools/test-browser.mjs -->
+
+`mean` is the average absolute byte difference. The `max` value is the largest. A small reference image catches shader or layout mistakes but cannot prove every pixel at every size.
+
+The Mac checks require real WebGPU. The verified local setup uses Google Chrome. The [setup instructions](run.md#run-the-checks) describe that choice.
+
+## Compare the 3D paths and test music
+
+`tools/test-compatibility.mjs` disables WebGPU before opening the card in Chromium, Firefox, and WebKit. WebGPU and WebGL 2 are browser graphics interfaces. Each engine must keep the 3D scene through WebGL 2:
+
+<!-- SNIPPET: tools/test-compatibility.mjs -->
+```javascript
+    const page = await context.newPage();
+    page.on('pageerror', error => errors.push(name + ': ' + error.message));
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'gpu', { configurable: true, value: undefined });
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+        const result = get.call(this, kind, ...args); if (kind === 'webgl2' && result && this.id === 'globe') window.compatibilityGL = result;
+        return result;
+      };
+    });
+    await ready(page, base + hash);
+```
+<!-- END SNIPPET: tools/test-compatibility.mjs -->
+
+The suite also checks a refused WebGPU adapter and a lost WebGL context. A startup failure must be recorded in diagnostics, rather than hidden behind a misleading success.
+
+Each engine compares an 8 by 8 WebGL image with the CPU reference. WebGL returns rows from the bottom, so the test reverses them before comparing. It also checks that capturing the image returns those same pixels.
+
+In a Chromium page with both methods available, three 128 by 96 scenes vary the camera, palette, and lights. This check enforces the comparison limits:
+
+<!-- SNIPPET: tools/test-compatibility.mjs -->
+```javascript
+  for (const result of results) {
+    const previews = result.previews; delete result.previews;
+    console.log('Scene comparison', JSON.stringify(result));
+    if (result.mean >= 1.5 || result.badFraction >= 0.01) {
+      for (const [i, data] of previews.entries()) writeFileSync(join(root, 'build/compare-' + result.palette + '-' + i + '.png'), Buffer.from(data.split(',')[1], 'base64'));
+    }
+    report.pixels.push({ engine: 'chromium', comparison: 'WebGPU vs WebGL', ...result });
+    check(result.mean < 1.5 && result.badFraction < 0.01, 'WebGPU and WebGL keep the same artwork for palette ' + result.palette);
+  }
+```
+<!-- END SNIPPET: tools/test-compatibility.mjs -->
+
+A channel is one pixel's red, green, blue, or opacity value, from 0 to 255. The average channel difference must stay below 1.5. Fewer than 1% may differ by more than 24. The tiny CPU comparison requires an average below 3 and a maximum below 30.
+
+These limits permit small differences in numerical calculations between graphics implementations. They do not promise identical output on every device.
+
+Music tests click Preview and Play, then Stop. They check saved choices, fresh silent recipients, MIDI downloads, and automatic stopping. The sound calculation is also checked without speakers:
+
+<!-- SNIPPET: tools/test-compatibility.mjs -->
+```javascript
+  await page.getByRole('button', { name: 'Play Silent Night', exact: true }).click();
+  await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2, null, { polling: 50 });
+  await page.locator('#play-music').click();
+  check((await page.evaluate(() => christmasApp.snapshot().music)).playing === 0, name + ' recipient can play and stop the tune');
+  const response = await page.request.get(base + 'music/silent-night.mid');
+  check(response.ok() && (await response.body()).subarray(0, 4).toString() === 'MThd', name + ' offers a real downloadable MIDI file');
+  const rendered = await page.evaluate(async base => {
+    const { TUNES, readMidi, scheduleMidi } = await import(new URL('music.js', base));
+    const results = [];
+```
+<!-- END SNIPPET: tools/test-compatibility.mjs -->
+
+`OfflineAudioContext` calculates samples into memory instead of sending them to an audio device. The test measures average signal strength and peak level to confirm that the tune is present. It must stay below clipping, the level where sound would be cut off.
+
+The compatibility suite also downloads a PNG in every engine and confirms that the renderer stays on WebGL 2:
+
+<!-- SNIPPET: tools/test-compatibility.mjs -->
+```javascript
+    await compareReference(page, base, name);
+    await page.screenshot({ path: join(root, 'build/compatible-' + name + '.png'), fullPage: true });
+    await page.locator('[data-gift="0"]').click();
+    assert.equal(await page.locator('#gift-message').innerText(), card.memory);
+    await page.getByRole('button', { name: 'Back to the globe' }).click();
+    await musicChecks(page, name, base);
+    const [download] = await Promise.all([
+```
+<!-- END SNIPPET: tools/test-compatibility.mjs -->
+
+After building the site, run this suite alone with:
+
+```sh
+node tools/test-compatibility.mjs
+```
+
+`npm run verify` runs this suite as part of its full sequence.
+
+## Check the guide and publishing inputs
+
+`tests/snippets.test.mjs` tests the helper that checks nearby examples. Invented values and gaps must fail:
+
+<!-- SNIPPET: tests/snippets.test.mjs -->
+```javascript
+test('a changed value or an invented gap cannot silently leave a stale teaching snippet', () => {
+  assert.throws(() => checkSnippets(block('pub music: u32 = 7'), read), /no longer matches/);
+  assert.throws(() => checkSnippets(block('pub struct Card {\n...\n}'), read), /no longer matches/);
+});
+```
+<!-- END SNIPPET: tests/snippets.test.mjs -->
+
+Other checks cover allowed paths, broken markers, empty snippets, common indentation, and preserved indentation within YAML. A whole-file listing can display the helper's source without being mistaken for another teaching excerpt.
+
+Verification then builds the guide and site, and runs both browser suites:
+
+<!-- SNIPPET: tools/verify.mjs -->
+```javascript
+run('npm', ['run', 'docs'], root);
+run('node', ['tools/site.mjs'], root);
+run('node', ['tools/test-compatibility.mjs'], root);
+run('node', ['tools/test-browser.mjs'], root);
+```
+<!-- END SNIPPET: tools/verify.mjs -->
+
+The strict Smalldocs build refuses missing local links and assets. The site assembler refuses caches and symbolic links. A final scan checks rendered resource and anchor links.
+
+## Know the scope of a result
+
+The saved reports identify the operating system, browser engines, checks, and drawing methods for one run:
+
+<!-- SNIPPET: tools/verify.mjs -->
+```javascript
+const browsers = JSON.parse(readFileSync(root + '/build/browser-results.json'));
+const build = JSON.parse(readFileSync(root + '/web/build.json'));
+writeFileSync(root + '/web/verification.json', JSON.stringify({
+  checkedAt: new Date().toISOString(), platform: `${platform()} ${release()} ${arch()}`,
+  compiler: build.compiler, wasm: build.wasm, blood: ['fresh native tests', 'check', 'lint', 'native preparation program', 'Wasm build'],
+  javascript: 'node --test tests/*.test.mjs', browsers,
+  compatibility: JSON.parse(readFileSync(root + '/build/compatibility-results.json')),
+}, null, 2) + '\n');
+```
+<!-- END SNIPPET: tools/verify.mjs -->
+
+Local reports are `build/browser-results.json` and `build/compatibility-results.json`. Screenshots, exported pictures, and audio checks stay under ignored `build/`. The combined `web/verification.json` is published beside the app.
+
+Linux uses CPU graphics. Chromium uses SwiftShader, and Firefox uses Mesa on a virtual display. The private audio output in `tools/test-linux.sh` lets browser audio start without a physical sound device. Its [build explanation](build.md#give-linux-tests-a-screen-and-sound-output) includes the script and cleanup.
+
+The local browser checks use Chrome on the Mac plus Playwright's Firefox and WebKit engines. The touch tests use phone-sized browser contexts. The compatibility suite also uses WebKit with iPhone 11 emulation.
+
+No physical iPhone was connected for these runs. Emulation does not check that phone's graphics driver or speaker. The published report records what a completed verification tested.
+
+Blood prepares and emits Metal source, but this project does not run a native Mac window. The tests do not run Metal on the Mac. The shipped app is the browser version.
+
+A shader can also pass Blood checks and fail in the browser. During development, WebGPU rejected a variable named `target` because WGSL reserves that word. The source now uses `look_at`. Running the actual drawing program catches failures a source-only check cannot.
+
+## Read the complete files
+
+The excerpts above come from these files. Each listing below is the whole file used by the build. You can also download it as plain text.
+
+### model_tests.blood
+
+[Download model_tests.blood](source/model_tests.blood.txt).
 
 <!-- SOURCE: model_tests.blood -->
 ```blood
@@ -194,7 +768,33 @@ test "exported handles reject closed cards" {
     assert !close_card(h)
     assert !scene_action(h, 1, 0.0)
     assert !scene_drag(h, 0.2, 0.1)
+    assert !reset_card(h, true)
     assert scene_pick(h, 1.0, 1.0, 100.0, 100.0) == 0
+}
+
+test "reset starts a fresh card and keeps the prepared shader" {
+    for reduced in [false, true] {
+        let h = open_card(false)
+        assert h != 0
+        defer { let _ = close_card(h) }
+        let card = default_card()
+        card.recipient = "Received name"
+        card.memory = "Private message"
+        card.music = 2
+        assert set_card(h, std.bytes.of_str(std.json.encode(card))) == 0
+        assert scene_action(h, 5, 0.0)
+        assert scene_action(h, 1, 0.0)
+        assert scene_drag(h, 0.2, 0.1)
+        assert reset_card(h, reduced)
+        let .Some(s) = std.hot.try_box_take<Scene>(h) else { assert false; return }
+        defer { std.hot.box_put<Scene>(h, move s) }
+        assert s.card.recipient == "You" && s.card.music == 0
+        assert s.card.memory == default_card().memory
+        assert s.opened == 0 && s.time == 0.0 && s.last == -1.0 && s.shake == 0.0
+        assert s.yaw == -0.16 && s.pitch == 0.23 && s.zoom == 1.0
+        assert s.paused == reduced
+        assert s.shader.schema.size == 32 && s.shader.wgsl.contains("fn shader_fs")
+    }
 }
 
 test "invalid card input leaves the current card intact" {
@@ -235,11 +835,9 @@ test "music choices are bounded and survive JSON" {
 ```
 <!-- END SOURCE: model_tests.blood -->
 
-## Execute the Wasm exports in Node.js
+### tests/wasm.test.mjs
 
-`tests/wasm.test.mjs` instantiates `web/app.wasm`. It checks that the module has no imports and matches its build record. It reads and updates card text, inspects packed graphics bytes, moves the camera, and picks projected presents.
-
-The memory test runs repeated frames after a warm-up period and checks that the Wasm memory does not keep growing. It also changes the card during that run.
+[Download tests/wasm.test.mjs](source/tests/wasm.test.mjs.txt).
 
 <!-- SOURCE: tests/wasm.test.mjs -->
 ```javascript
@@ -317,6 +915,26 @@ test('real Wasm projects clickable presents', async () => {
     assert.equal(core.giftPoint(3, 900, 700), null);
   } finally { core.close(); }
 });
+test('a new card resets the real Blood scene and respects reduced motion', async () => {
+  for (const reduced of [false, true]) {
+    const core = await open({ reduced });
+    try {
+      const originalCard = core.card, originalScene = core.snapshot();
+      core.setCard({ ...originalCard, recipient: 'Received name', memory: 'Private message', music: 2, palette: 2 });
+      core.drag(0.2, 0.1); core.action(5); core.action(1);
+      core.frame(1, 800, 600); core.frame(1.1, 800, 600);
+      core.newCard();
+      assert.deepEqual(core.card, originalCard);
+      assert.deepEqual(core.snapshot(), originalScene);
+      assert.equal(core.frame(2, 800, 600).params.length, 32);
+      for (let i = 0; i < 10; i++) core.newCard();
+      const warmed = core.memoryBytes;
+      for (let i = 0; i < 40; i++) core.newCard();
+      assert.ok(core.memoryBytes <= warmed + 65536, `${warmed} grew to ${core.memoryBytes}`);
+    } finally { core.close(); }
+    assert.throws(() => core.newCard(), /closed/);
+  }
+});
 test('repeated Wasm frames do not grow memory without a bound', async () => {
   const core = await open();
   try {
@@ -334,13 +952,9 @@ test('repeated Wasm frames do not grow memory without a bound', async () => {
 ```
 <!-- END SOURCE: tests/wasm.test.mjs -->
 
-## Test the link format
+### tests/card-codec.test.mjs
 
-`tests/card-codec.test.mjs` checks plain and compressed links, Unicode, malformed input, unsupported versions, text limits, and the GitHub Pages path. It also checks a compressed input that would expand beyond the byte limit.
-
-The tests keep HTML-shaped messages as text. They also confirm that editing a card creates a new link while the first link still contains the original message.
-
-The music checks keep old ten-value links valid and silent. New links with a tune retain its choice, and invalid music values are rejected.
+[Download tests/card-codec.test.mjs](source/tests/card-codec.test.mjs.txt).
 
 <!-- SOURCE: tests/card-codec.test.mjs -->
 ```javascript
@@ -418,9 +1032,9 @@ test('music choices round trip and old ten-field card links remain silent', asyn
 ```
 <!-- END SOURCE: tests/card-codec.test.mjs -->
 
-## Test picture text layout
+### tests/picture.test.mjs
 
-`tests/picture.test.mjs` checks paragraph breaks, long words, combined emoji, and accented letters. The `wrap` function keeps the code points that form one visible character together when it splits a long word.
+[Download tests/picture.test.mjs](source/tests/picture.test.mjs.txt).
 
 <!-- SOURCE: tests/picture.test.mjs -->
 ```javascript
@@ -441,11 +1055,9 @@ test('picture wrapping keeps combined emoji and accents together', () => {
 ```
 <!-- END SOURCE: tests/picture.test.mjs -->
 
-## Check the MIDI files
+### tests/music.test.mjs
 
-`tests/music.test.mjs` reads each generated MIDI file and compares its pitches with `music/scores.json`. It checks total duration, continuous note timing, and the link between each choice and its download. Damaged headers, oversized files, missing note endings, and unfinished tracks must fail.
-
-[Download music.test.mjs](source/tests/music.test.mjs.txt).
+[Download tests/music.test.mjs](source/tests/music.test.mjs.txt).
 
 <!-- SOURCE: tests/music.test.mjs -->
 ```javascript
@@ -487,21 +1099,60 @@ test('damaged, oversized and unfinished MIDI tracks are refused', () => {
 ```
 <!-- END SOURCE: tests/music.test.mjs -->
 
-## Drive the website in browser engines
+### tests/snippets.test.mjs
 
-`tools/test-browser.mjs` opens the local site at `/christmas2026/`. It turns the globe with pointer and keyboard input and opens a present in the 3D view. It then changes the card, copies its link, and opens that link in a fresh page.
+[Download tests/snippets.test.mjs](source/tests/snippets.test.mjs.txt).
 
-The recipient page reads all three messages from the link. The tests also exercise the explicit Canvas 2D illustration, a phone-sized touch viewport, reduced motion, and PNG downloads. Firefox and WebKit run the shared-card and editor flow with their available 3D path, then test the illustration explicitly.
+<!-- SOURCE: tests/snippets.test.mjs -->
+```javascript
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { checkSnippets } from '../tools/snippets.mjs';
 
-When WebGPU is available, the suite renders an 8 by 8 image on the graphics card. It reads the pixels back and compares them with Blood's CPU reference image. The comparison uses the same shader, settings, seed, and time.
+const fence = String.fromCharCode(96).repeat(3);
+const source = 'namespace christmas\n\npub struct Card {\n    pub recipient: str\n    pub music: u32 = 0\n}\n';
+function block(code, file = 'model.blood') {
+  return ['<!-- SNIPPET: ' + file + ' -->', fence + 'blood', code, fence, '<!-- END SNIPPET: ' + file + ' -->'].join('\n');
+}
+function read(file) {
+  if (file !== 'model.blood') throw Error('Unlisted source: ' + file);
+  return source;
+}
+test('nearby snippets use contiguous source lines and may remove indentation', () => {
+  const a = block('pub struct Card {\n    pub recipient: str\n    pub music: u32 = 0\n}');
+  const b = block('pub recipient: str\npub music: u32 = 0');
+  assert.equal(checkSnippets(a + '\n\nAn explanation.\n\n' + b, read), 2);
+});
+test('a changed value or an invented gap cannot silently leave a stale teaching snippet', () => {
+  assert.throws(() => checkSnippets(block('pub music: u32 = 7'), read), /no longer matches/);
+  assert.throws(() => checkSnippets(block('pub struct Card {\n...\n}'), read), /no longer matches/);
+});
+test('snippet paths and malformed markers fail before publication', () => {
+  assert.throws(() => checkSnippets(block('secret', '../private.txt'), read), /Unlisted source/);
+  assert.throws(() => checkSnippets(block('pub music: u32 = 0').replace('END SNIPPET: model.blood', 'END SNIPPET: other.blood'), read), /unmatched/);
+  assert.throws(() => checkSnippets('<!-- END SNIPPET: model.blood -->', read), /unmatched/);
+  assert.throws(() => checkSnippets(block(''), read), /empty/);
+});
+test('full source listings may show the checker markers without treating them as teaching excerpts', () => {
+  const listing = ['<!-- SOURCE: tools/docs.mjs -->', fence + 'javascript',
+    '<!-- SNIPPET: not-a-real-source -->', fence, '<!-- END SOURCE: tools/docs.mjs -->'].join('\n');
+  assert.equal(checkSnippets(listing, () => { throw Error('Should not read a full listing'); }), 0);
+});
 
-With WebGPU available, the suite deliberately stops the graphics device while PNG capture waits for its work to finish. It then checks the downloaded PNG and the switch to WebGL 2. It also confirms that every card field matches its value before capture.
+test('relative indentation is preserved, including in configuration snippets', () => {
+  const yaml = 'website:\n  sidebar:\n    contents:\n      - index.md\n';
+  const good = block('sidebar:\n  contents:\n    - index.md', 'docs/_smalldocs.yml');
+  const bad = block('sidebar:\ncontents:\n- index.md', 'docs/_smalldocs.yml');
+  assert.equal(checkSnippets(good, () => yaml), 1);
+  assert.throws(() => checkSnippets(bad, () => yaml), /no longer matches/);
+  assert.equal(checkSnippets(block('pub recipient: str'), () => '\tpub recipient: str'), 1);
+});
+```
+<!-- END SOURCE: tests/snippets.test.mjs -->
 
-When the phone view uses WebGPU, the test stops its graphics device after four of eight touch moves. It checks that the replacement canvas uses `touch-action: pan-y`, the CSS setting that permits vertical page scrolling. It then finishes the gesture, opens a present by touch, and taps **Back to the globe** to close the message.
+### tools/test-browser.mjs
 
-The Mac browser checks require the real WebGPU drawing path. The verified local run used Google Chrome; the [setup page](run.md#run-the-checks) explains how to reproduce it. A small image comparison cannot prove that every pixel matches at every resolution. Screenshots and interaction checks cover the larger scene too.
-
-The browser suite saves `build/browser-results.json` and screenshots under `build/`. The full verification publishes a report as `verification.json` beside the app. The report identifies the tested browser engines and operating system.
+[Download tools/test-browser.mjs](source/tools/test-browser.mjs.txt).
 
 <!-- SOURCE: tools/test-browser.mjs -->
 ```javascript
@@ -600,6 +1251,125 @@ async function savePicture(page, label) {
   check(bytes.length > 30000, `${label} exports a rendered PNG card`);
 }
 
+async function checkNewCard(page, base, defaults, label, touch = false) {
+  const received = await page.evaluate(() => christmasApp.snapshot().card);
+  const originalURL = page.url();
+  const activate = locator => touch ? locator.tap() : locator.click();
+  await activate(page.getByRole('button', { name: 'Edit this card' }));
+  assert.equal(await page.locator('#editor-dialog').getByLabel('To', { exact: true }).inputValue(), received.recipient);
+  assert.equal(page.url(), originalURL);
+  await activate(page.getByRole('button', { name: 'Close the card editor' }));
+  await activate(page.getByRole('button', { name: 'Make your own' }));
+  const fresh = await page.evaluate(() => christmasApp.snapshot());
+  assert.deepEqual(fresh.card, defaults);
+  assert.equal(fresh.opened, 0); assert.equal(fresh.shake, 0); assert.equal(fresh.music.playing, 0);
+  assert.equal(fresh.paused, await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches));
+  assert.ok(Math.abs(fresh.yaw + 0.16) < 1e-6 && Math.abs(fresh.pitch - 0.23) < 1e-6 && fresh.zoom === 1);
+  assert.equal(page.url(), new URL(base).origin + new URL(base).pathname);
+  assert.equal(await page.locator('#editor-dialog').getByLabel('To', { exact: true }).inputValue(), defaults.recipient);
+  check(true, label + ' Make your own clears the URL and received data; Edit this card keeps them');
+  await activate(page.getByRole('button', { name: 'Close the card editor' }));
+  await page.reload(); await page.locator('body[data-ready="true"]').waitFor();
+  assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), defaults);
+  check(true, label + ' reload after starting a new card cannot restore the received messages');
+}
+
+async function checkPendingCardWork(context, base, card, defaults) {
+  const received = { ...card, greeting: 'A warm Christmas. '.repeat(12) };
+  const hash = await encodeCard(received);
+  assert.ok(hash.startsWith('#card=1z.'));
+  for (const asset of ['app.js', 'app.wasm']) {
+    const loading = await context.newPage();
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    try {
+      await loading.route('**/' + asset + '*', async route => { await gate; await route.continue(); });
+      const requested = loading.waitForRequest('**/' + asset + '*');
+      await loading.goto(base + hash, { waitUntil: 'commit' });
+      await requested;
+      await loading.locator('#skip-card').focus(); await loading.keyboard.press('Enter');
+      assert.equal(loading.url(), base + hash);
+      if (asset === 'app.wasm') assert.equal(await loading.evaluate(() => document.activeElement.id), 'card-letter');
+      release();
+      await loading.locator('body[data-ready="true"]').waitFor();
+      assert.equal(await loading.evaluate(() => christmasApp.snapshot().card.recipient), card.recipient);
+      check(true, 'Keyboard skip preserves the personal URL while ' + asset + ' is still loading');
+    } finally { release(); await loading.close(); }
+  }
+  for (const operation of ['share', 'preview', 'decode', 'edited-preview']) {
+    const page = await context.newPage();
+    try {
+      await page.addInitScript(() => {
+        window.cardStreams = {};
+        for (const name of ['CompressionStream', 'DecompressionStream']) {
+          const Native = window[name];
+          let release;
+          const gate = new Promise(resolve => { release = resolve; });
+          const state = { holding: false, held: false, flushed: false, release() { state.holding = false; release(); } };
+          window.cardStreams[name] = state;
+          window[name] = class {
+            constructor(format) {
+              const stream = new Native(format);
+              return { writable: stream.writable, readable: stream.readable.pipeThrough(new TransformStream({
+                async transform(chunk, controller) {
+                  if (state.holding) { state.held = true; await gate; }
+                  controller.enqueue(chunk);
+                },
+                flush() { state.flushed = true; },
+              })) };
+            }
+          };
+        }
+      });
+      await ready(page, base + hash);
+      const stream = operation === 'decode' ? 'DecompressionStream' : 'CompressionStream';
+      await page.evaluate(name => { cardStreams[name].holding = true; cardStreams[name].flushed = false; }, stream);
+      if (operation === 'decode') {
+        await page.evaluate(next => { location.hash = next; }, await encodeCard({ ...card, greeting: 'A different Christmas. '.repeat(10) }));
+      } else if (operation === 'share') {
+        await page.getByRole('button', { name: 'Share this card' }).click();
+      } else {
+        await page.getByRole('button', { name: 'Edit this card' }).click();
+        await page.locator('#editor-dialog').getByLabel('To', { exact: true }).fill('An unsaved recipient');
+        await page.getByRole('button', { name: 'Preview my card' }).click();
+      }
+      await page.waitForFunction(name => cardStreams[name].held, stream);
+      if (operation === 'edited-preview') {
+        await page.locator('#editor-dialog').getByLabel('To', { exact: true }).fill('Newer typed name');
+        await page.evaluate(name => cardStreams[name].release(), stream);
+        await page.waitForFunction(name => cardStreams[name].flushed, stream);
+        await page.waitForFunction(() => document.getElementById('editor-error').textContent.includes('draft changed'));
+        assert.equal(page.url(), base + hash);
+        assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), received);
+        assert.equal(await page.locator('#editor-dialog').evaluate(dialog => dialog.open), true);
+        assert.equal(await page.locator('#editor-dialog').getByLabel('To', { exact: true }).inputValue(), 'Newer typed name');
+        check(true, 'Typing during a pending preview keeps the latest draft and the current card intact');
+        continue;
+      }
+      if (operation === 'preview') await page.getByRole('button', { name: 'Close the card editor' }).click();
+      await page.getByRole('button', { name: 'Make your own' }).click();
+      await page.evaluate(name => cardStreams[name].release(), stream);
+      await page.waitForFunction(name => cardStreams[name].flushed, stream);
+      await page.waitForTimeout(100);
+      assert.equal(page.url(), new URL(base).origin + new URL(base).pathname);
+      assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), defaults);
+      assert.equal(await page.locator('#editor-dialog').getByLabel('To', { exact: true }).inputValue(), defaults.recipient);
+      assert.equal(await page.locator('#share-dialog').evaluate(dialog => dialog.open), false);
+      assert.equal(await page.locator('#share-url').inputValue(), '');
+      check(true, 'A delayed ' + operation + ' cannot restore old messages or a URL after Make your own');
+    } finally { await page.close(); }
+  }
+  const page = await context.newPage();
+  try {
+    await ready(page, base + hash);
+    await page.evaluate(() => { location.hash = ''; });
+    await page.waitForFunction(() => christmasApp.snapshot().card.recipient === 'You');
+    assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), defaults);
+    assert.equal(new URL(page.url()).hash, '');
+    check(true, 'Clearing the fragment directly resets the visible card too');
+  } finally { await page.close(); }
+}
+
 try {
   const base = remote >= 0 ? process.argv[remote + 1]
     : (site = await startServer(join(root, flags.has('--web') ? 'web' : '_site'))).url;
@@ -651,7 +1421,7 @@ try {
     await pause(160);
     check((await page.evaluate(() => christmasApp.snapshot().time)) === time, 'Pause freezes the scene clock');
 
-    await page.getByRole('button', { name: 'Make it yours' }).click();
+    await page.getByRole('button', { name: 'Make your own' }).click();
     const editor = page.locator('#editor-dialog');
     await editor.getByLabel('To', { exact: true }).fill('Mira 🎄');
     await editor.getByLabel('From', { exact: true }).fill('Rahul');
@@ -681,13 +1451,25 @@ try {
     recipient.on('pageerror', error => errors.push(error.message));
     await ready(recipient, link);
     assert.equal(await recipient.locator('#recipient').innerText(), 'Mira 🎄');
+    await recipient.locator('#skip-card').focus();
+    await recipient.keyboard.press('Enter');
+    assert.equal(recipient.url(), link);
+    assert.equal(await recipient.evaluate(() => document.activeElement.id), 'card-letter');
+    await recipient.reload(); await recipient.locator('body[data-ready="true"]').waitFor();
+    assert.deepEqual(await recipient.evaluate(() => christmasApp.snapshot().card), card);
+    check(true, 'Keyboard skip focuses the greeting and preserves the card link through reload');
     for (let i = 0; i < 3; i++) {
       await recipient.locator(`[data-gift="${i}"]`).click();
       assert.equal(await recipient.locator('#gift-message').innerText(), card[['memory', 'thanks', 'wish'][i]]);
       await recipient.getByRole('button', { name: 'Back to the globe' }).click();
     }
     check((await recipient.evaluate(() => christmasApp.snapshot().opened)) === 7, 'A fresh recipient opens every message from the URL');
+    await checkNewCard(recipient, base, first.card, 'Chromium');
+    await ready(recipient, link);
+    assert.deepEqual(await recipient.evaluate(() => christmasApp.snapshot().card), card);
+    check(true, 'Starting a new card leaves the original shared link unchanged');
     await recipient.close();
+    await checkPendingCardWork(context, base, card, first.card);
 
     const simple = await context.newPage(); simple.on('pageerror', error => errors.push(error.message));
     await ready(simple, base + '?view=simple' + new URL(link).hash);
@@ -844,11 +1626,11 @@ try {
         }, true);
       }
     });
-    check(await mobile.getByRole('button', { name: 'Make it yours' }).isVisible(), 'Phone layout keeps the card editor available');
+    check(await mobile.getByRole('button', { name: 'Make your own' }).isVisible(), 'Phone layout keeps the card editor available');
     check(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Phone layout has no horizontal overflow');
     await mobile.bringToFront();
     try {
-      await touchTap(mobile.getByRole('button', { name: 'Make it yours' }));
+      await touchTap(mobile.getByRole('button', { name: 'Edit this card' }));
       await mobile.locator('#editor-dialog').waitFor({ state: 'visible' });
       await touchTap(mobile.getByRole('button', { name: 'Close the card editor' }));
       await mobile.locator('#editor-dialog').waitFor({ state: 'hidden' });
@@ -906,6 +1688,7 @@ try {
     check(true, 'Closing a present restores focus to the button that opened it');
     await screenshot(mobile, 'mobile.png');
     await touch.detach();
+    await checkNewCard(mobile, base, first.card, 'Phone touch', true);
     await mobileContext.close();
     await browser.close(); browser = null;
 
@@ -921,11 +1704,12 @@ try {
         await page.locator('[data-gift="0"]').click();
         assert.equal(await page.locator('#gift-message').innerText(), card.memory);
         await page.getByRole('button', { name: 'Back to the globe' }).click();
-        await page.getByRole('button', { name: 'Make it yours' }).click();
+        await page.getByRole('button', { name: 'Edit this card' }).click();
         await page.locator('#editor-dialog').getByLabel('To', { exact: true }).fill('Another friend');
         await page.getByRole('button', { name: 'Preview my card' }).click();
         await page.locator('#editor-dialog').waitFor({ state: 'hidden' });
         assert.equal(await page.locator('#recipient').innerText(), 'Another friend');
+        await checkNewCard(page, base, first.card, name);
         await ready(page, base + '?view=simple' + new URL(link).hash);
         await page.locator('[data-gift="2"]').click();
         assert.equal(await page.locator('#gift-message').innerText(), card.wish);
@@ -947,21 +1731,9 @@ try {
 ```
 <!-- END SOURCE: tools/test-browser.mjs -->
 
-## Compare the 3D paths and test music
+### tools/test-compatibility.mjs
 
-`tools/test-compatibility.mjs` disables WebGPU before opening the card in Chromium, Firefox, and WebKit. It checks that WebGL 2 draws the 3D scene and preserves the shared card. It also tests a refused WebGPU adapter and a lost WebGL context.
-
-Each engine renders an 8 by 8 WebGL image for comparison with Blood's CPU reference. The test reverses the rows returned by WebGL before comparing them. In a Chromium page with both 3D paths available, it compares complete 128 by 96 images for three camera, palette, and lighting setups.
-
-A channel is one of a pixel's red, green, blue, or opacity values, each from 0 to 255. At 128 by 96 pixels, the average size of the channel differences must be below 1.5. Fewer than 1% of values may differ by more than 24. The 8 by 8 CPU comparison requires an average difference below 3 and a maximum below 30.
-
-The limits allow small numerical differences between graphics implementations. They do not prove that every pixel matches on every device.
-
-The music checks confirm that opening a card leaves audio unstarted. They exercise preview, Stop, recipient playback, shared choices, MIDI downloads, and automatic stopping. An offline audio context renders each excerpt into samples without using the speakers. The tests check that the samples contain a signal and stay below the clipping level.
-
-After building the local site, run this suite on its own with `node tools/test-compatibility.mjs`. `npm run verify` runs it too. Results go to `build/compatibility-results.json` and the published verification record. Local audio checks are written under `build/`; they are not website assets.
-
-[Download test-compatibility.mjs](source/tools/test-compatibility.mjs.txt).
+[Download tools/test-compatibility.mjs](source/tools/test-compatibility.mjs.txt).
 
 <!-- SOURCE: tools/test-compatibility.mjs -->
 ```javascript
@@ -1068,17 +1840,27 @@ async function compareScenes(page, base) {
 async function musicChecks(page, name, base) {
   check((await page.evaluate(() => christmasApp.snapshot().music)).state === 'not-started', name + ' waits for the recipient before starting audio');
   await page.bringToFront();
-  await page.getByRole('button', { name: 'Make it yours' }).click();
+  await page.getByRole('button', { name: 'Edit this card' }).click();
   await page.getByLabel('Christmas music').selectOption('2');
   await page.getByRole('button', { name: 'Preview music', exact: true }).click();
-  await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2 && christmasApp.snapshot().music.state === 'running');
+  try {
+    await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2 && christmasApp.snapshot().music.state === 'running',
+      null, { polling: 50, timeout: 15000 });
+  } catch (error) {
+    console.error(name + ' audio startup: ' + JSON.stringify(await page.evaluate(() => ({
+      music: christmasApp.snapshot().music, status: document.getElementById('status').textContent,
+      visible: document.visibilityState, focused: document.hasFocus(),
+      activation: navigator.userActivation ? { active: navigator.userActivation.isActive, ever: navigator.userActivation.hasBeenActive } : null,
+    }))));
+    throw error;
+  }
   await page.locator('#preview-music').click();
   check((await page.evaluate(() => christmasApp.snapshot().music)).playing === 0, name + ' previews and stops the selected MIDI tune');
   await page.getByRole('button', { name: 'Preview my card' }).click();
   await page.locator('#editor-dialog').waitFor({ state: 'hidden' });
   check((await decodeCard(new URL(page.url()).hash)).music === 2, name + ' saves the music choice in the shared URL');
   await page.getByRole('button', { name: 'Play Silent Night', exact: true }).click();
-  await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2);
+  await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2, null, { polling: 50 });
   await page.locator('#play-music').click();
   check((await page.evaluate(() => christmasApp.snapshot().music)).playing === 0, name + ' recipient can play and stop the tune');
   const response = await page.request.get(base + 'music/silent-night.mid');
@@ -1114,8 +1896,8 @@ async function musicChecks(page, name, base) {
   }
   if (name === 'chromium') {
     await page.getByRole('button', { name: 'Play Silent Night', exact: true }).click();
-    await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2);
-    await page.waitForFunction(() => christmasApp.snapshot().music.playing === 0, null, { timeout: 15000 });
+    await page.waitForFunction(() => christmasApp.snapshot().music.playing === 2, null, { polling: 50 });
+    await page.waitForFunction(() => christmasApp.snapshot().music.playing === 0, null, { polling: 50, timeout: 15000 });
     check(true, 'The short MIDI excerpt stops by itself');
   }
 }
@@ -1217,9 +1999,9 @@ try {
 ```
 <!-- END SOURCE: tools/test-compatibility.mjs -->
 
-## Check the guide and publishing inputs
+### tools/verify.mjs
 
-The verification renders Smalldocs in strict mode, assembles the website, and checks its internal links. It refuses compiler caches and symbolic links in the site output. The GitHub workflow repeats the checks on Ubuntu 24.04 before deployment.
+[Download tools/verify.mjs](source/tools/verify.mjs.txt).
 
 <!-- SOURCE: tools/verify.mjs -->
 ```javascript
@@ -1254,13 +2036,3 @@ run('node', ['tools/site.mjs'], root);
 run('node', ['tools/check-links.mjs'], root);
 ```
 <!-- END SOURCE: tools/verify.mjs -->
-
-## Know the scope of a result
-
-Linux CI renders the scene on the CPU. Chromium uses SwiftShader, and Firefox opens a window on a temporary virtual display with Mesa. These test settings do not change the published app or the visitor's browser settings.
-
-The local browser checks use Chrome on the Mac plus Playwright's Firefox and WebKit engines. The touch check uses a phone-sized browser context. The compatibility suite also uses WebKit with iPhone 11 emulation. No physical iPhone was connected for these runs. Browser emulation does not test that phone's graphics driver or speaker.
-
-The generated Metal source is prepared and checked by Blood's emitter. The project does not build a native Mac window or claim native Metal runtime coverage. The shipped app is the browser version.
-
-A browser check can fail even after Blood accepts a shader. During development, WebGPU rejected a variable named `target`, which WGSL reserves. The shader now uses `look_at`. That failure is why the suite compiles and runs the actual graphics program.

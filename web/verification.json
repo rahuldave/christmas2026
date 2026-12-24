@@ -1,10 +1,10 @@
 {
-  "checkedAt": "2026-12-24T03:26:38.302Z",
+  "checkedAt": "2026-12-24T04:55:37.548Z",
   "platform": "darwin 24.2.0 arm64",
   "compiler": "blood 0.0.19 (#54f5e63e, store vintage #c0ae8ad1)",
   "wasm": {
-    "bytes": 521152,
-    "sha256": "4d104f66975b144ba7e9cd61cc3747263739e9652f95249724ee2a45fae6705d"
+    "bytes": 521198,
+    "sha256": "65f6436156b802319e4f6975c6f7d9f53f06ad39041025cadc7829c5e071a681"
   },
   "blood": [
     "fresh native tests",
@@ -29,7 +29,18 @@
       "Share link preserves the GitHub Pages project path",
       "Copy button writes the actual card link",
       "webgpu exports a rendered PNG card",
+      "Keyboard skip focuses the greeting and preserves the card link through reload",
       "A fresh recipient opens every message from the URL",
+      "Chromium Make your own clears the URL and received data; Edit this card keeps them",
+      "Chromium reload after starting a new card cannot restore the received messages",
+      "Starting a new card leaves the original shared link unchanged",
+      "Keyboard skip preserves the personal URL while app.js is still loading",
+      "Keyboard skip preserves the personal URL while app.wasm is still loading",
+      "A delayed share cannot restore old messages or a URL after Make your own",
+      "A delayed preview cannot restore old messages or a URL after Make your own",
+      "A delayed decode cannot restore old messages or a URL after Make your own",
+      "Typing during a pending preview keeps the latest draft and the current card intact",
+      "Clearing the fragment directly resets the visible card too",
       "Canvas fallback runs with real Blood Wasm",
       "simple exports a rendered PNG card",
       "long-text exports a rendered PNG card",
@@ -66,14 +77,21 @@
       "Touch dragging turns the globe",
       "Touch opens the presents",
       "Closing a present restores focus to the button that opened it",
+      "Phone touch Make your own clears the URL and received data; Edit this card keeps them",
+      "Phone touch reload after starting a new card cannot restore the received messages",
+      "firefox Make your own clears the URL and received data; Edit this card keeps them",
+      "firefox reload after starting a new card cannot restore the received messages",
       "firefox default and simple scenes load shared cards, open gifts and edit a new card",
+      "webkit Make your own clears the URL and received data; Edit this card keeps them",
+      "webkit reload after starting a new card cannot restore the received messages",
       "webkit default and simple scenes load shared cards, open gifts and edit a new card"
     ],
     "engines": [
       {
         "engine": "chromium",
         "version": "159.0.8154.113",
-        "renderer": "webgpu"
+        "renderer": "webgpu",
+        "graphics": "browser default"
       },
       {
         "engine": "firefox",
@@ -118,7 +136,7 @@
   },
   "compatibility": {
     "checks": [
-      "chromium keeps the real 3D scene when WebGPU is unavailable",
+      "chromium keeps the real 3D scene when WebGPU is unavailable: [\"WebGPU is unavailable in this browser.\"]",
       "chromium WebGL agrees with the Blood CPU reference",
       "chromium waits for the recipient before starting audio",
       "chromium previews and stops the selected MIDI tune",
@@ -128,6 +146,8 @@
       "chromium renders audible, unclipped MIDI notes for tune 1",
       "chromium renders audible, unclipped MIDI notes for tune 2",
       "The short MIDI excerpt stops by itself",
+      "chromium downloads a complete PNG from the compatible 3D scene",
+      "chromium keeps the same 3D renderer after picture export",
       "WebGPU and WebGL keep the same artwork for palette 0",
       "WebGPU and WebGL keep the same artwork for palette 1",
       "WebGPU and WebGL keep the same artwork for palette 2",
@@ -135,7 +155,7 @@
       "WebGL context loss keeps every card field and usable presents",
       "A WebGPU startup failure also keeps the same 3D artwork",
       "Graphics diagnostics retain the actual startup failure",
-      "firefox keeps the real 3D scene when WebGPU is unavailable",
+      "firefox keeps the real 3D scene when WebGPU is unavailable: [\"WebGPU is unavailable in this browser.\"]",
       "firefox WebGL agrees with the Blood CPU reference",
       "firefox waits for the recipient before starting audio",
       "firefox previews and stops the selected MIDI tune",
@@ -144,7 +164,9 @@
       "firefox offers a real downloadable MIDI file",
       "firefox renders audible, unclipped MIDI notes for tune 1",
       "firefox renders audible, unclipped MIDI notes for tune 2",
-      "webkit keeps the real 3D scene when WebGPU is unavailable",
+      "firefox downloads a complete PNG from the compatible 3D scene",
+      "firefox keeps the same 3D renderer after picture export",
+      "webkit keeps the real 3D scene when WebGPU is unavailable: [\"WebGPU is unavailable in this browser.\"]",
       "webkit WebGL agrees with the Blood CPU reference",
       "webkit waits for the recipient before starting audio",
       "webkit previews and stops the selected MIDI tune",
@@ -152,13 +174,19 @@
       "webkit recipient can play and stop the tune",
       "webkit offers a real downloadable MIDI file",
       "webkit renders audible, unclipped MIDI notes for tune 1",
-      "webkit renders audible, unclipped MIDI notes for tune 2"
+      "webkit renders audible, unclipped MIDI notes for tune 2",
+      "webkit downloads a complete PNG from the compatible 3D scene",
+      "webkit keeps the same 3D renderer after picture export"
     ],
     "engines": [
       {
         "engine": "chromium",
         "version": "159.0.8154.113",
         "renderer": "webgl",
+        "graphics": "browser default",
+        "diagnostics": [
+          "WebGPU is unavailable in this browser."
+        ],
         "music": true,
         "device": "desktop"
       },
@@ -166,6 +194,10 @@
         "engine": "firefox",
         "version": "162.0.1",
         "renderer": "webgl",
+        "graphics": "browser default",
+        "diagnostics": [
+          "WebGPU is unavailable in this browser."
+        ],
         "music": true,
         "device": "desktop"
       },
@@ -173,6 +205,10 @@
         "engine": "webkit",
         "version": "27.2",
         "renderer": "webgl",
+        "graphics": "browser default",
+        "diagnostics": [
+          "WebGPU is unavailable in this browser."
+        ],
         "music": true,
         "device": "iPhone 11 browser emulation; no physical phone"
       }

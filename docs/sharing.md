@@ -1,62 +1,207 @@
 ---
-title: Put the card in a share link
+title: Put a card in a link
 ---
 
-`web/card-codec.js` stores a card after `#` in its URL. That part is called the fragment. A browser does not send the fragment in the HTTP request for the page. The app reads it after the page opens.
+The card stores its words and choices after `#` in the URL. That part is called the fragment. A browser does not send the fragment when it requests the page, so the app needs no database to remember a card.
 
-For example, a card link has this form:
+Anyone with the complete link can read its messages. Encoding and compression make the link shorter. They do not encrypt it. Browser history, a clipboard, or a messaging service may also keep copies.
 
-```text
-https://rahuldave.com/christmas2026/#card=1z.ENCODED_CARD
-```
-
-The link contains the messages. Anyone with the full link can read them. The text is encoded and may be compressed, but it is not encrypted. Browser history, the clipboard, and the service through which you send the link can keep copies.
+`web/card-codec.js` writes and reads this format. Use the [local app](run.md), make a card, copy its link, and open it in another tab to see the result.
 
 ## Validate the card
 
-`validateCard` checks text types, character limits, required names, colour choices, snow amount, lights, seed, and music choice. It normalizes Unicode text and removes unknown fields by constructing a new object. A missing music choice becomes 0 for no music.
+The browser checks text before encoding it:
 
-Normalization gives equivalent written characters one consistent representation. For example, an accented letter can be stored as one character or as a letter followed by an accent. The link writer uses the normalized form.
+<!-- SNIPPET: web/card-codec.js -->
+```javascript
+export function validateCard(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('The card has an invalid format.');
+  const card = {};
+  for (const [key, limit] of Object.entries(TEXT_LIMITS)) {
+    if (typeof value[key] !== 'string') throw Error(`The card is missing ${key}.`);
+    const text = value[key].normalize('NFC');
+    if (Array.from(text).length > limit) throw Error(`Keep ${key} to ${limit} characters.`);
+    if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text)) throw Error('The card contains an unsupported text character.');
+    card[key] = text;
+  }
+  if (!card.recipient.trim() || !card.sender.trim()) throw Error('Add a name for the recipient and sender.');
+```
+<!-- END SNIPPET: web/card-codec.js -->
 
-The validation limits match the Blood model. The JSON text passed into Blood also has a limit of 8,192 bytes.
+The result is a new `card` object. Each named field must contain text, fit its limit, and avoid unsupported control characters. NFC normalization puts equivalent Unicode spellings into a common form, such as two ways to write an accented letter.
+
+The number checks follow:
+
+<!-- SNIPPET: web/card-codec.js -->
+```javascript
+  if (!Number.isInteger(value.palette) || value.palette < 0 || value.palette > 2) throw Error('Choose one of the three colour themes.');
+  if (!Number.isFinite(value.snow) || value.snow < 0 || value.snow > 1) throw Error('The snowfall setting is invalid.');
+  if (typeof value.lights !== 'boolean') throw Error('The lights setting is invalid.');
+  if (!Number.isInteger(value.seed) || value.seed < 0 || value.seed > 65535) throw Error('The scene seed is invalid.');
+  const music = value.music === undefined ? 0 : value.music;
+  if (!Number.isInteger(music) || music < 0 || music > 2) throw Error('Choose one of the Christmas tunes, or no music.');
+  Object.assign(card, { music, palette: value.palette, snow: value.snow, lights: value.lights, seed: value.seed });
+  return card;
+```
+<!-- END SNIPPET: web/card-codec.js -->
+
+`palette`, `seed`, and `music` must be whole numbers within their ranges. `snow` must be finite and between zero and one. `lights` must be `true` or `false`, so the number 1 is not accepted in the named card object.
+
+A missing music field means silence. This preserves older cards created before music was added. Blood repeats its own [card checks](model.md#check-input-before-storing-it) after the wrapper copies a card into the compiled browser program.
 
 ## Encode the values
 
-`compact` puts the fields into an array with a fixed order. It rounds the snow setting to two decimal places, which matches the editor's steps. JSON converts that array to text, and a UTF-8 encoder converts the text to bytes.
+`compact` replaces the named object with a shorter ordered list:
 
-| Array position | Value |
-|---|---|
-| 0, 1 | Recipient and sender |
-| 2 | Greeting |
-| 3, 4, 5 | Memory, thank-you, and wish |
-| 6, 7 | Palette and snow amount |
-| 8 | Lights, as 0 or 1 |
-| 9 | Scene seed |
-| 10, when present | Music choice, 1 or 2 |
+<!-- SNIPPET: web/card-codec.js -->
+```javascript
+function compact(card) {
+  const values = [card.recipient, card.sender, card.greeting, card.memory, card.thanks, card.wish,
+    card.palette, Math.round(card.snow * 100) / 100, card.lights ? 1 : 0, card.seed];
+  if (card.music) values.push(card.music);
+  return values;
+}
+```
+<!-- END SNIPPET: web/card-codec.js -->
 
-With no music, the array keeps its ten-value format. A selected tune adds an eleventh value. The decoder accepts both lengths, so existing ten-value links remain valid and silent. The link stores the music number, not the MIDI file or whether playback is running.
+Positions 0 through 5 hold the six text fields. Positions 6 through 9 hold theme, snow, lights, and seed. Music adds an eleventh value only when a tune is selected. Snow is rounded to two decimal places, matching the editor's whole-percent slider.
 
-The encoder tries the browser's Deflate compression. It keeps the compressed form only when it saves space. Base64url then represents the bytes with characters suitable for a URL.
+JSON is a text format for lists and named values. The list becomes JSON text, then UTF-8 bytes that represent that text:
 
-The prefix `1j` means version 1 with plain JSON bytes. The prefix `1z` means version 1 with compressed bytes. The complete fragment is limited to 8,000 characters.
+<!-- SNIPPET: web/card-codec.js -->
+```javascript
+export async function encodeCard(value, { compress = true } = {}) {
+  const card = validateCard(value);
+  const raw = new TextEncoder().encode(JSON.stringify(compact(card)));
+  if (raw.length > MAX_CARD_BYTES) throw Error('The card is too large.');
+  let bytes = raw;
+  let kind = 'j';
+  if (compress && typeof CompressionStream !== 'undefined') {
+    const packed = await readBounded(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate')), MAX_CARD_BYTES);
+    if (packed.length + 8 < raw.length) { bytes = packed; kind = 'z'; }
+```
+<!-- END SNIPPET: web/card-codec.js -->
+
+`1j` will mean plain JSON bytes. If the browser can compress them and save enough space, `kind` becomes `z` for a compression method called Deflate.
+
+The bytes are written with base64url:
+
+<!-- SNIPPET: web/card-codec.js -->
+```javascript
+function base64url(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+```
+<!-- END SNIPPET: web/card-codec.js -->
+
+Base64url represents bytes using characters that fit safely in this part of a link. Replacing plus and slash, and removing trailing equals signs, gives that URL-friendly form. Anyone with the link can reverse that spelling to read the card.
+
+The final fragment includes its format version:
+
+<!-- SNIPPET: web/card-codec.js -->
+```javascript
+  const hash = `#card=1${kind}.${base64url(bytes)}`;
+  if (hash.length > MAX_HASH_CHARS) throw Error('The link is too long. Shorten a message and try again.');
+  return hash;
+```
+<!-- END SNIPPET: web/card-codec.js -->
+
+A fragment begins with `#card=1j.` or `#card=1z.`. Version 1 tells the reader which format to expect. The complete fragment cannot exceed 8000 characters, and the raw card cannot exceed 8192 bytes.
 
 ## Read the link
 
-`decodeCard` checks the version and encoded text before reading the card. If the bytes are compressed, `readBounded` limits the expanded output to 8,192 bytes. The limit stops a short compressed input from expanding into an arbitrarily large card.
+The reader first checks the fragment length, token, and version:
 
-The decoder reads UTF-8, parses JSON, expands the fixed array into named fields, and validates the result. The page then passes the card to Blood, where it is checked again.
+<!-- SNIPPET: web/card-codec.js -->
+```javascript
+export async function decodeCard(hash) {
+  if (!hash || hash === '#') return null;
+  if (hash.length > MAX_HASH_CHARS) throw Error('The card link is too long.');
+  const token = new URLSearchParams(hash.replace(/^#/, '')).get('card');
+  if (!token) throw Error('The card link is incomplete.');
+  const match = /^(1[jz])\.(.+)$/.exec(token);
+  if (!match || !['1j', '1z'].includes(match[1])) throw Error('This version of the card link is not supported.');
+  let bytes = unbase64url(match[2]);
+```
+<!-- END SNIPPET: web/card-codec.js -->
 
-`shareURL` keeps the website path and replaces the fragment. It removes temporary view options, such as `?view=webgl` and `?view=simple`, from the shared link.
+An empty fragment means a new card. Other incomplete or unsupported fragments produce a readable error.
+
+A compressed link is expanded through a reader with a size limit:
+
+<!-- SNIPPET: web/card-codec.js -->
+```javascript
+  if (match[1] === '1z') {
+    if (typeof DecompressionStream === 'undefined') throw Error('Update your browser to read this compressed card.');
+    bytes = await readBounded(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate')), MAX_CARD_BYTES);
+  }
+  if (bytes.length > MAX_CARD_BYTES) throw Error('The card is too large.');
+  return expand(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+```
+<!-- END SNIPPET: web/card-codec.js -->
+
+The reader counts bytes while they arrive:
+
+<!-- SNIPPET: web/card-codec.js -->
+```javascript
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) throw Error('The card is too large.');
+      parts.push(value);
+    }
+  } finally { await reader.cancel().catch(() => {}); }
+```
+<!-- END SNIPPET: web/card-codec.js -->
+
+Counting bytes stops a small compressed input from expanding without limit. Both plain and expanded cards must fit the 8192-byte limit before JSON is decoded.
+
+`expand` restores the named fields and validates them:
+
+<!-- SNIPPET: web/card-codec.js -->
+```javascript
+function expand(a) {
+  if (!Array.isArray(a) || ![10, 11].includes(a.length) || (a[8] !== 0 && a[8] !== 1)) throw Error('The card has an invalid format.');
+  return validateCard({ recipient: a[0], sender: a[1], greeting: a[2], memory: a[3], thanks: a[4], wish: a[5],
+    palette: a[6], snow: a[7], lights: a[8] === 1, seed: a[9], music: a.length === 11 ? a[10] : 0 });
+}
+```
+<!-- END SNIPPET: web/card-codec.js -->
+
+The old ten-value format still works and gets music zero. The eleven-value format reads its last value as the tune choice. Neither the MIDI bytes nor the current playing state goes into the link.
 
 ## Keep each sent link unchanged
 
-A link is a copy of the card's values at the time it is made. Editing your card produces another fragment. A recipient who opens the earlier link still sees the earlier card.
+`shareURL` keeps the website address and replaces the fragment:
 
-The link does not hold the camera angle, pause state, or opened presents. Each recipient starts with the default view and closed presents. Those choices stay inside the current Blood scene.
+<!-- SNIPPET: web/card-codec.js -->
+```javascript
+export async function shareURL(card, base = location.href) {
+  const url = new URL(base);
+  url.search = '';
+  url.hash = await encodeCard(card);
+  return url.href;
+}
+```
+<!-- END SNIPPET: web/card-codec.js -->
 
-## Read the codec
+It clears local query options such as `?view=simple` so the recipient gets the normal choice of drawing method. The GitHub Pages path, `/christmas2026/`, remains part of the address.
 
-A codec is code that encodes and decodes data. [Download card-codec.js](source/web/card-codec.js.txt).
+**Make your own** clears the card from the current address and starts with defaults. It does not change a link already sent. To revise the open card, use **Edit this card** in the footer. The [page chapter](page.md#start-your-own-card) shows the code for those actions.
+
+A sent link contains a copy of the card at that moment. Editing the card makes a different link. It cannot change one already sent. Camera angles, pause, and opened presents stay local and are not sent.
+
+Try saving two different wishes. Open both copied links. Each should still show its own wish, while both recipients begin with unopened presents and music stopped.
+
+## Read the complete files
+
+The excerpts above come from these files. Each listing below is the whole file used by the build. You can also download it as plain text.
+
+### web/card-codec.js
+
+[Download web/card-codec.js](source/web/card-codec.js.txt).
 
 <!-- SOURCE: web/card-codec.js -->
 ```javascript

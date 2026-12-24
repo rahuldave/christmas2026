@@ -1,8 +1,8 @@
-import { validateCard, MAX_CARD_BYTES } from './card-codec.js?v=1.1.0';
+import { validateCard, MAX_CARD_BYTES } from './card-codec.js?v=1.1.1';
 
 export async function openBlood({ bytes, reduced = false } = {}) {
   if (!bytes) {
-    const response = await fetch(new URL('app.wasm?v=1.1.0', import.meta.url));
+    const response = await fetch(new URL('app.wasm?v=1.1.1', import.meta.url));
     if (!response.ok) throw Error('The card could not load. Please try again.');
     bytes = await response.arrayBuffer();
   }
@@ -43,6 +43,10 @@ export async function openBlood({ bytes, reduced = false } = {}) {
       new Uint8Array(e.memory.buffer, textPtr, bytes.length).set(bytes);
       if (e.set_card(handle, textPtr, bytes.length) !== 0) throw Error('Blood refused the card settings.');
       return card;
+    },
+    newCard() {
+      live();
+      if (!e.reset_card(handle, reduced ? 1 : 0)) throw Error('A new Blood scene could not start.');
     },
     frame(now, width, height, dpr = 1) {
       live();

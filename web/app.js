@@ -1,8 +1,8 @@
-import { openBlood } from './blood.js?v=1.1.0';
-import { createRenderer } from './renderer.js?v=1.1.0';
-import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.1.0';
-import { makePicture } from './picture.js?v=1.1.0';
-import { TUNES, createMusicPlayer } from './music.js?v=1.1.0';
+import { openBlood } from './blood.js?v=1.1.1';
+import { createRenderer } from './renderer.js?v=1.1.1';
+import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.1.1';
+import { makePicture } from './picture.js?v=1.1.1';
+import { TUNES, createMusicPlayer } from './music.js?v=1.1.1';
 
 const $ = id => document.getElementById(id);
 const form = $('editor-form');
@@ -13,6 +13,7 @@ const dialogOpeners = new Map();
 let core, renderer, raf = 0, lastPaint = 0, stopped = false, switching = null;
 let canvasEvents;
 let currentShare = '';
+let cardRequest = 0, editorRevision = 0;
 const music = createMusicPlayer(updateMusic);
 
 function listen(node, type, fn, options = {}) {
@@ -41,6 +42,7 @@ function updateCounts() {
   }
 }
 function fillForm() {
+  editorRevision++;
   const card = core.card;
   for (const key of Object.keys(TEXT_LIMITS)) form.elements[key].value = card[key];
   form.elements.palette.value = String(card.palette);
@@ -190,18 +192,52 @@ function switchRenderer(simple = false) {
   })().finally(() => { switching = null; });
   return switching;
 }
-async function updateURL(card) {
-  const url = await shareURL(card);
-  history.replaceState(null, '', url);
-  return url;
+async function prepareURL(card) {
+  const request = ++cardRequest;
+  try { return { request, url: await shareURL(card) }; }
+  catch (error) {
+    if (currentRequest({ request })) throw error;
+    return null;
+  }
+}
+function currentRequest(pending) { return pending?.request === cardRequest && !stopped; }
+function displayCard(card) {
+  music.stop();
+  if (card) core.setCard(card); else core.newCard();
+  currentShare = '';
+  $('share-url').value = '';
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+  fillLetter(core.card); updateControls(); updateMusic(); requestPaint();
+}
+async function readCardURL() {
+  const request = ++cardRequest, hash = location.hash;
+  try {
+    const card = await decodeCard(hash);
+    if (!currentRequest({ request }) || hash !== location.hash) return;
+    displayCard(card);
+    report(card ? 'Your Christmas card is open.' : 'A fresh Christmas card is open.');
+  } catch (error) {
+    if (!currentRequest({ request }) || hash !== location.hash) return;
+    displayCard(null);
+    report(`That card link could not be read. ${error.message} You can still make a new card.`, true);
+  }
+}
+function makeYourOwn() {
+  try {
+    cardRequest++;
+    displayCard(null);
+    const url = new URL(location.href);
+    url.hash = ''; url.search = '';
+    history.replaceState(null, '', url);
+    fillForm(); showDialog('editor-dialog', $('new-card'));
+    requestPaint();
+    report('Start a fresh Christmas card. Add your names and messages.');
+  } catch (error) { report(error.message, true); }
 }
 async function start() {
   core = await openBlood({ reduced: matchMedia('(prefers-reduced-motion: reduce)').matches });
-  let incoming;
-  try { incoming = await decodeCard(location.hash); }
-  catch (error) { report(`That card link could not be read. ${error.message} You can still make a new card.`, true); }
-  if (incoming) core.setCard(incoming);
-  fillLetter(core.card);
+  listen(window, 'hashchange', readCardURL);
+  await readCardURL();
   renderer = await createRenderer($('globe'), core, {
     simple: new URLSearchParams(location.search).get('view') === 'simple',
     webgl: new URLSearchParams(location.search).get('view') === 'webgl',
@@ -214,8 +250,9 @@ async function start() {
   document.body.dataset.ready = 'true';
   requestPaint();
 
+  listen($('new-card'), 'click', makeYourOwn);
   listen($('edit-card'), 'click', () => { fillForm(); showDialog('editor-dialog', $('edit-card')); });
-  listen(form, 'input', updateCounts);
+  listen(form, 'input', () => { editorRevision++; updateCounts(); });
   listen(form.elements.music, 'change', () => { music.stop(); updateMusic(); });
   listen($('preview-music'), 'click', () => playMusic(Number(form.elements.music.value)));
   listen($('play-music'), 'click', () => playMusic(core.card.music));
@@ -223,8 +260,15 @@ async function start() {
     event.preventDefault();
     try {
       const card = formCard();
+      const editing = editorRevision;
+      const pending = await prepareURL(card);
+      if (!currentRequest(pending) || !$('editor-dialog').open) return;
+      if (editing !== editorRevision) {
+        $('editor-error').textContent = 'Your draft changed. Preview again to save your latest words.';
+        return;
+      }
       music.stop(); core.setCard(card); fillLetter(card); updateMusic();
-      await updateURL(core.card);
+      history.replaceState(null, '', pending.url);
       $('editor-dialog').close(); requestPaint();
       report('Your card is ready. Share it with someone lovely.');
     } catch (error) { $('editor-error').textContent = error.message; }
@@ -243,7 +287,10 @@ async function start() {
   listen($('simple-view'), 'click', () => switchRenderer(true));
   listen($('share-card'), 'click', async () => {
     try {
-      currentShare = await updateURL(core.card);
+      const pending = await prepareURL(core.card);
+      if (!currentRequest(pending)) return;
+      history.replaceState(null, '', pending.url);
+      currentShare = pending.url;
       $('share-url').value = currentShare;
       $('share-result').textContent = '';
       $('copy-link').textContent = 'Copy the link ↗';
@@ -290,15 +337,10 @@ async function start() {
     if (document.hidden) { music.stop(); cancelAnimationFrame(raf); raf = 0; }
     else requestPaint();
   });
-  listen(window, 'hashchange', async () => {
-    try {
-      const card = await decodeCard(location.hash);
-      if (card) { music.stop(); core.setCard(card); fillLetter(core.card); updateMusic(); requestPaint(); report('Your Christmas card is open.'); }
-    } catch (error) { report(error.message, true); }
-  });
   listen(window, 'pagehide', event => {
     music.stop(); cancelAnimationFrame(raf); raf = 0;
     if (!event.persisted) {
+      cardRequest++;
       stopped = true; events.abort(); canvasEvents?.abort(); renderer.destroy(); core.close(); music.close();
     }
   });
@@ -309,6 +351,12 @@ async function start() {
     giftPoint: i => { const box = renderer.canvas.getBoundingClientRect(); return core.giftPoint(i, box.width, box.height); },
   });
 }
+
+listen($('skip-card'), 'click', event => {
+  event.preventDefault();
+  $('card-letter').scrollIntoView({ block: 'start' });
+  $('card-letter').focus({ preventScroll: true });
+});
 
 start().catch(error => {
   $('scene-loading').hidden = true;

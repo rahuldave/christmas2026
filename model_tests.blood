@@ -174,7 +174,33 @@ test "exported handles reject closed cards" {
     assert !close_card(h)
     assert !scene_action(h, 1, 0.0)
     assert !scene_drag(h, 0.2, 0.1)
+    assert !reset_card(h, true)
     assert scene_pick(h, 1.0, 1.0, 100.0, 100.0) == 0
+}
+
+test "reset starts a fresh card and keeps the prepared shader" {
+    for reduced in [false, true] {
+        let h = open_card(false)
+        assert h != 0
+        defer { let _ = close_card(h) }
+        let card = default_card()
+        card.recipient = "Received name"
+        card.memory = "Private message"
+        card.music = 2
+        assert set_card(h, std.bytes.of_str(std.json.encode(card))) == 0
+        assert scene_action(h, 5, 0.0)
+        assert scene_action(h, 1, 0.0)
+        assert scene_drag(h, 0.2, 0.1)
+        assert reset_card(h, reduced)
+        let .Some(s) = std.hot.try_box_take<Scene>(h) else { assert false; return }
+        defer { std.hot.box_put<Scene>(h, move s) }
+        assert s.card.recipient == "You" && s.card.music == 0
+        assert s.card.memory == default_card().memory
+        assert s.opened == 0 && s.time == 0.0 && s.last == -1.0 && s.shake == 0.0
+        assert s.yaw == -0.16 && s.pitch == 0.23 && s.zoom == 1.0
+        assert s.paused == reduced
+        assert s.shader.schema.size == 32 && s.shader.wgsl.contains("fn shader_fs")
+    }
 }
 
 test "invalid card input leaves the current card intact" {

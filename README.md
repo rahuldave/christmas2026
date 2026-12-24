@@ -30,15 +30,23 @@ npx playwright install chromium firefox webkit
 npm run verify
 ```
 
+On Linux, follow [the test setup](docs/run.md#run-the-checks). Use the helper below to supply a private software screen and silent audio output.
+
+```sh
+sh tools/test-linux.sh
+```
+
 The verification command runs Blood tests, checks and lint. It builds and executes the Wasm exports and tests the card in browsers. When the graphics paths are available, it compares WebGPU and WebGL 2 pictures with the same scene drawn by Blood on the main processor (CPU). The comparisons use the same shader and settings. The command also tests MIDI playback, renders the guide, and checks the published files. The [testing page](docs/tests.md) explains each check and its limits.
 
 ## Share a card
 
-1. Choose **Make it yours**.
+1. Choose **Make your own**.
 2. Enter your messages and choose optional Christmas music.
 3. Choose **Preview my card**.
 4. Choose **Share this card**.
 5. Choose **Copy the link** in the share dialog.
+
+**Make your own** starts with default names, messages, and scene settings. It clears the current card link from the address bar before opening the editor. Cancelling leaves that fresh card open. To keep and revise the card already open, choose **Edit this card** in the footer.
 
 The app stores the text and scene choices after `#` in the URL. It has no database or account system.
 

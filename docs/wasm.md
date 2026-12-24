@@ -1,43 +1,240 @@
 ---
-title: Connect Blood to the browser
+title: Call Blood from the browser
 ---
 
-`browser.blood` exposes the Blood functions that JavaScript calls. The compiled file is `app.wasm`, a WebAssembly module. `web/blood.js` loads that module and presents a small JavaScript interface to the rest of the page.
+The browser page is JavaScript, while the card model is Blood. `browser.blood` makes selected Blood functions callable from JavaScript. Compiling it produces `web/app.wasm`, the WebAssembly file used by the card and the guide's live example. WebAssembly, or Wasm, is compiled code that a browser can run.
+
+Use `npm run build` from the [run chapter](run.md) to compile it. You can [download the compiled Wasm](https://rahuldave.com/christmas2026/app.wasm) and [read its build record](https://rahuldave.com/christmas2026/build.json).
 
 ## Open a scene with a handle
 
-`open_card` creates a `Scene` and stores it with `std.hot.box_new`. It returns a handle, which is a number that identifies the stored scene. The handle is not a raw address that the browser should dereference.
+JavaScript first asks Blood to create a scene:
 
-Before reading or changing an existing scene, an exported function tries to take it for the handle. A `defer` block puts it back before the function returns. `close_card` drops the stored scene. A function called with a closed or unknown handle returns a failure value.
+<!-- SNIPPET: browser.blood -->
+```blood
+@export("open_card")
+pub fn open_card(reduced: bool) -> u64 {
+    let s = Scene.new(reduced) catch { shader.Error { .. } => return 0 }
+    std.hot.box_new<Scene>(move s)
+}
 
-In JavaScript, the 64-bit handle is a `BigInt`. The ordinary numbers used for coordinates, sizes, and flags are JavaScript `Number` values.
+@export("close_card")
+pub fn close_card(handle: u64) -> bool { std.hot.try_box_drop<Scene>(handle) }
+```
+<!-- END SNIPPET: browser.blood -->
+
+`@export("open_card")` gives the function its browser-facing name. A successful call stores the scene in Blood and returns a `u64` number. That number is a handle, a ticket the browser presents on later calls. Zero means the scene could not start.
+
+`move s` gives the stored box ownership of `s`. Ownership means being responsible for keeping a value alive and eventually releasing it. Rust readers will recognise the same purpose in a move, though the syntax and library calls differ.
+
+The handle is a 64-bit integer. JavaScript receives Wasm 64-bit integers as `BigInt` values, so the wrapper keeps the returned value as it is. It does not turn it into an ordinary JavaScript number.
+
+`close_card` releases the stored scene. Later calls with an unavailable handle fail rather than returning a scene from an arbitrary memory address.
+
+
+## Reset a card
+
+`reset_card` starts a fresh scene in the same stored slot:
+
+<!-- SNIPPET: browser.blood -->
+```blood
+@export("reset_card")
+pub fn reset_card(handle: u64, reduced: bool) -> bool {
+    let .Some(s) = std.hot.try_box_take<Scene>(handle) else { return false }
+    let fresh = Scene { card: default_card(), paused: reduced, shader: move s.shader }
+    std.hot.box_put<Scene>(handle, move fresh)
+    true
+}
+```
+<!-- END SNIPPET: browser.blood -->
+
+`default_card()` supplies the starting words and choices. The other scene fields return to their declared defaults, including camera angles, clock, shake, and opened presents. `paused` is set from the browser's reduced-motion preference.
+
+`move s.shader` transfers the already prepared shader into the new scene. The reset keeps the same handle and avoids parsing the shader again.
+
+The JavaScript wrapper gives the page a small call:
+
+<!-- SNIPPET: web/blood.js -->
+```javascript
+    newCard() {
+      live();
+      if (!e.reset_card(handle, reduced ? 1 : 0)) throw Error('A new Blood scene could not start.');
+    },
+```
+<!-- END SNIPPET: web/blood.js -->
+
+`newCard()` passes the same reduced-motion preference used when the page opened. This call resets Blood's values. The [page controller](page.md#start-your-own-card) stops music and clears the URL before showing the fresh editor.
 
 ## Find the exported function you need
 
-| Export | Job |
+The table lists the browser's callable functions. An export is a function the compiled module makes available to its caller.
+
+| Export | What the caller asks |
 |---|---|
-| `open_card`, `close_card` | Create and release a scene |
-| `set_card`, `read_card` | Validate, store, and return the card as JSON text |
-| `scene_frame` | Advance time and write the frame and shader settings |
-| `scene_drag`, `scene_action` | Change the camera or apply an action |
-| `scene_snapshot` | Return the current scene values for controls and tests |
+| `open_card`, `close_card` | Create or release a scene |
+| `reset_card` | Restore the default card and scene in the same handle |
+| `set_card`, `read_card` | Write or read the card's words and choices |
+| `scene_frame` | Advance time and prepare the next drawing settings |
+| `scene_drag`, `scene_action` | Turn the camera or apply a numbered action |
+| `scene_snapshot` | Read the moving scene values |
 | `scene_pick` | Find the present at a canvas point |
-| `project_gift` | Find a present's position on the canvas |
-| `snow_point` | Return one particle position for the simpler scene |
+| `project_gift` | Find the canvas point for a present |
+| `snow_point` | Get one flake's position for the illustration |
 
-`set_card` returns 0 for success, 1 for an invalid card, and 2 for an unavailable handle. `scene_frame` also returns 3 when an output buffer or frame size is invalid. A buffer is a block of memory used to pass bytes between programs.
+For example, `set_card` reads JSON text and refuses invalid input before changing the scene:
 
-The functions check buffer lengths before writing. The card reader refuses input larger than 8,192 bytes. The renderer refuses empty frames and dimensions larger than 4,096 pixels.
+<!-- SNIPPET: browser.blood -->
+```blood
+@export("set_card")
+pub fn set_card(handle: u64, data: [u8]) -> u32 {
+    if data.len() > 8192 { return 1 }
+    let text = std.text.from_utf8_slice(data) catch { std.Malformed { .. } => return 1 }
+    let card = std.json.decode<Card>(text) catch { std.json.Bad { .. } => return 1 }
+    if !valid_card(card) { return 1 }
+    let .Some(s) = std.hot.try_box_take<Scene>(handle) else { return 2 }
+    defer { std.hot.box_put<Scene>(handle, move s) }
+    s.card = move card
+    0
+}
+```
+<!-- END SNIPPET: browser.blood -->
+
+`[u8]` is a view of bytes supplied by the caller. UTF-8 turns those bytes into text, and `std.json.decode<Card>` turns the text into a card. `catch` handles failed conversions here by returning error code 1.
+
+`try_box_take` retrieves the scene for this call. `defer` puts it back when the function leaves, including after an early return. Putting the scene back keeps it available for later calls.
+
+These functions use small result codes. For `set_card`, zero means success, 1 means invalid input, and 2 means an unavailable handle. `scene_frame` also uses 3 for an invalid frame request or output area.
 
 ## Allocate memory once
 
-`openBlood` in `web/blood.js` loads and instantiates the module with no imports, so the compiled Blood program needs no browser host functions. JavaScript calls into Blood and supplies events and time.
+Wasm has its own byte memory. JavaScript must copy text and drawing settings into or out of that memory. `web/blood.js` hides those details behind functions such as `setCard` and `frame`.
 
-The wrapper allocates memory for card text, two graphics buffers, a scene snapshot, and a point. It reuses those allocations until the scene closes. Blood can grow its memory, so the wrapper creates a fresh view of `memory.buffer` whenever it reads or writes.
+The wrapper loads and starts the module:
 
-`frame` copies the two 32-byte graphics buffers before returning them. Those copies remain valid if another Blood call grows the Wasm memory. The wrapper releases the allocations and scene in `close`.
+<!-- SNIPPET: web/blood.js -->
+```javascript
+  const { instance, module } = await WebAssembly.instantiate(bytes, {});
+  if (WebAssembly.Module.imports(module).length) throw Error('Unexpected Wasm imports.');
+  const e = instance.exports;
+  e.__wasm_call_ctors?.();
+  const handle = e.open_card(reduced ? 1 : 0);
+  if (!handle) throw Error('The Blood scene could not start.');
+```
+<!-- END SNIPPET: web/blood.js -->
+
+The empty `{}` supplies no host functions, which are services from the page. This module needs none of those services, so its import list must be empty. The `__wasm_call_ctors` call performs any module startup work before the scene opens.
+
+A buffer is an area reserved for bytes. The wrapper reserves its reusable buffers once:
+
+<!-- SNIPPET: web/blood.js -->
+```javascript
+  function alloc(size) {
+    const ptr = e.blood_alloc(size, 16) >>> 0;
+    if (!ptr) throw Error('The card ran out of memory.');
+    allocations.push([ptr, size]);
+    return ptr;
+  }
+  const textPtr = alloc(MAX_CARD_BYTES);
+  const framePtr = alloc(32);
+  const paramsPtr = alloc(32);
+  const snapshotPtr = alloc(40);
+  const pointPtr = alloc(8);
+```
+<!-- END SNIPPET: web/blood.js -->
+
+`blood_alloc` returns a byte position. The code records each allocation so it can free it later. There is space for JSON text, two 32-byte drawing buffers, a ten-number scene snapshot, and a two-number point.
+
+To update a card, the wrapper validates it, converts JSON to UTF-8 bytes, and copies them into Wasm memory:
+
+<!-- SNIPPET: web/blood.js -->
+```javascript
+    setCard(value) {
+      live();
+      const card = validateCard(value);
+      const bytes = new TextEncoder().encode(JSON.stringify(card));
+      if (bytes.length > MAX_CARD_BYTES) throw Error('The card is too large.');
+      new Uint8Array(e.memory.buffer, textPtr, bytes.length).set(bytes);
+      if (e.set_card(handle, textPtr, bytes.length) !== 0) throw Error('Blood refused the card settings.');
+      return card;
+    },
+```
+<!-- END SNIPPET: web/blood.js -->
+
+Blood's `data: [u8]` is one input, a view of bytes called a slice. The compiled Wasm export takes that slice as two inputs, its starting byte position and its number of bytes.
+
+`Uint8Array` views the bytes at the chosen position. Passing both `textPtr` and `bytes.length` tells Wasm where the text starts and how much to read. An error from Blood becomes a readable JavaScript error.
+
+Each frame, or drawing of the scene, fills two small buffers:
+
+<!-- SNIPPET: browser.blood -->
+```blood
+    s.advance(now)
+    let fr = shader.pack_frame(shader.frame_values(width.to_u64(), height.to_u64(), s.time, dpr, 0.5, 0.5, s.card.seed.to_f32()))
+    let pa = shader.pack_params(s.shader.schema, s.param_values())
+    for i in 0u64..32u64 { frame[i] = fr[i]; params[i] = pa[i] }
+    0
+```
+<!-- END SNIPPET: browser.blood -->
+
+`fr` holds the size, clock, and other frame values. `pa` holds camera and card settings in the order the shader expects. `shader.pack_frame` and `shader.pack_params` put those values into the byte layout the shader needs.
+
+The browser returns copies of those bytes to the drawing code:
+
+<!-- SNIPPET: web/blood.js -->
+```javascript
+    frame(now, width, height, dpr = 1) {
+      live();
+      const status = e.scene_frame(handle, now, width, height, dpr, framePtr, 32, paramsPtr, 32);
+      if (status !== 0) throw Error(`The scene refused a frame (${status}).`);
+      return { frame: new Uint8Array(e.memory.buffer, framePtr, 32).slice(),
+        params: new Uint8Array(e.memory.buffer, paramsPtr, 32).slice() };
+    },
+```
+<!-- END SNIPPET: web/blood.js -->
+
+`slice()` copies the bytes so the renderer can use them independently of the next Wasm call. Views are made from the current `memory.buffer` each time. Growing Wasm memory can replace the old JavaScript buffer, so the views must be refreshed.
 
 ## Read both sides of the connection
+
+The renderer does not need to know the export names or memory addresses. It calls `core.frame(...)`. Likewise, the page turns the camera through the small wrapper:
+
+<!-- SNIPPET: web/blood.js -->
+```javascript
+    drag(dx, dy) { live(); return !!e.scene_drag(handle, dx, dy); },
+    action(kind, value = 0) { live(); return !!e.scene_action(handle, kind, value); },
+    pick(x, y, width, height) { live(); return e.scene_pick(handle, x, y, width, height); },
+    giftPoint(i, width, height) {
+      live();
+      if (!e.project_gift(handle, i, width, height, pointPtr, 2)) return null;
+      return Array.from(floats(pointPtr, 2));
+    },
+```
+<!-- END SNIPPET: web/blood.js -->
+
+`core.pick(...)` returns the numbered present. `giftPoint` returns two coordinates, or `null` if Blood reports that the request failed.
+
+Closing the wrapper releases both the scene and its temporary byte areas:
+
+<!-- SNIPPET: web/blood.js -->
+```javascript
+    close() {
+      if (closed) return;
+      closed = true;
+      e.close_card(handle);
+      for (const [ptr, size] of allocations) e.blood_free(ptr, size);
+    },
+```
+<!-- END SNIPPET: web/blood.js -->
+
+`closed` makes a second close harmless. The page calls this cleanup when it leaves permanently. The [page chapter](page.md) shows where that happens.
+
+Try changing the greeting in the editor. Saving writes the greeting into Blood and updates the address with its new link. The [Wasm tests](tests.md#execute-the-wasm-exports-in-node.js) call the compiled module directly to check that round trip.
+
+## Read the complete files
+
+The excerpts above come from these files. Each listing below is the whole file used by the build. You can also download it as plain text.
+
+### browser.blood
 
 [Download browser.blood](source/browser.blood.txt).
 
@@ -53,6 +250,14 @@ pub fn open_card(reduced: bool) -> u64 {
 
 @export("close_card")
 pub fn close_card(handle: u64) -> bool { std.hot.try_box_drop<Scene>(handle) }
+
+@export("reset_card")
+pub fn reset_card(handle: u64, reduced: bool) -> bool {
+    let .Some(s) = std.hot.try_box_take<Scene>(handle) else { return false }
+    let fresh = Scene { card: default_card(), paused: reduced, shader: move s.shader }
+    std.hot.box_put<Scene>(handle, move fresh)
+    true
+}
 
 // Error codes: 0 success, 1 invalid card, 2 unavailable handle, 3 short output buffer.
 @export("set_card")
@@ -154,17 +359,17 @@ pub fn snow_point(handle: u64, i: u32, mut out: [f32]) -> bool {
 ```
 <!-- END SOURCE: browser.blood -->
 
-The JavaScript wrapper below contains the matching calls. A Blood slice becomes a pointer and length at the boundary. For example, the frame call passes a pointer and the length 32 for each graphics buffer.
+### web/blood.js
 
-[Download blood.js](source/web/blood.js.txt).
+[Download web/blood.js](source/web/blood.js.txt).
 
 <!-- SOURCE: web/blood.js -->
 ```javascript
-import { validateCard, MAX_CARD_BYTES } from './card-codec.js?v=1.1.0';
+import { validateCard, MAX_CARD_BYTES } from './card-codec.js?v=1.1.1';
 
 export async function openBlood({ bytes, reduced = false } = {}) {
   if (!bytes) {
-    const response = await fetch(new URL('app.wasm?v=1.1.0', import.meta.url));
+    const response = await fetch(new URL('app.wasm?v=1.1.1', import.meta.url));
     if (!response.ok) throw Error('The card could not load. Please try again.');
     bytes = await response.arrayBuffer();
   }
@@ -205,6 +410,10 @@ export async function openBlood({ bytes, reduced = false } = {}) {
       new Uint8Array(e.memory.buffer, textPtr, bytes.length).set(bytes);
       if (e.set_card(handle, textPtr, bytes.length) !== 0) throw Error('Blood refused the card settings.');
       return card;
+    },
+    newCard() {
+      live();
+      if (!e.reset_card(handle, reduced ? 1 : 0)) throw Error('A new Blood scene could not start.');
     },
     frame(now, width, height, dpr = 1) {
       live();

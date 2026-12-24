@@ -2,35 +2,161 @@
 title: Find every project file
 ---
 
-The code guide includes complete source listings copied from the files used by the build. The table below maps each source file to its explanation. Generated files are identified separately.
+Get the complete project from [GitHub](https://github.com/rahuldave/christmas2026). The [run chapter](run.md) gives the clone, build, and server commands.
+
+Every code chapter shows short excerpts beside its explanations. Complete source listings and plain text downloads follow at the end. The build checks the short excerpts and refreshes the full listings from the actual files.
 
 ## App source
 
-| File | Purpose | Explanation |
+| File | What it does | Explanation |
 |---|---|---|
-| `model.blood` | Card data, scene state, camera, picking, particles | [Model](model.md) |
-| `browser.blood` | Wasm exports and handle management | [Wasm connection](wasm.md) |
-| `main.blood` | Native shader preparation program | [Shader](shader.md) |
-| `scene.wgsl` | The authored 3D shader | [Shader](shader.md) |
-| `web/blood.js` | JavaScript wrapper for the Wasm exports | [Wasm connection](wasm.md) |
-| `web/renderer.js` | Renderer selection, WebGPU drawing, capture, cleanup | [Renderer](renderer.md) |
-| `web/webgl-renderer.js` | The same 3D scene through WebGL 2 | [WebGL renderer](renderer.md#keep-the-3d-scene-in-webgl-2) |
-| `web/simple-scene.js` | Canvas 2D fallback | [Simpler scene](fallback.md) |
-| `web/app.js` | Page events, dialogs, editor, sharing, downloads | [Page](page.md) |
-| `web/card-codec.js` | Validation and URL encoding | [Sharing](sharing.md) |
-| `web/picture.js` | PNG layout and capture | [Pictures](pictures.md) |
-| `web/music.js` | MIDI reader, playback, and cleanup | [Music](music.md) |
-| `music/scores.json` | Notes and credits for the old printed scores | [Music sources](music.md#identify-the-scores) |
-| `web/index.html` | Page structure and accessible controls | [Page](page.md) |
-| `web/style.css`, `web/icons.css` | Layout, colours, forms, and present icons | [Page](page.md) |
-| `web/favicon.svg` | The snow globe icon | [Page](page.md) |
-| `web/lab/index.html`, `web/lab/lab.js`, `web/lab/lab.css` | Interactive scene example | [Renderer lab](renderer.md#try-the-scene-controls) |
+| `model.blood` | Stores the card and calculates movement, clicks, and snow | [Model](model.md) |
+| `browser.blood` | Makes selected Blood functions callable from the browser | [Wasm connection](wasm.md) |
+| `main.blood` | Prepares shaders and a CPU reference picture | [Shader](shader.md) |
+| `scene.wgsl` | Calculates the 3D scene's pixel colours | [Shader](shader.md) |
+| `web/blood.js` | Loads Wasm and copies values to and from it | [Wasm connection](wasm.md) |
+| `web/renderer.js` | Chooses drawing methods and runs WebGPU | [Renderer](renderer.md) |
+| `web/webgl-renderer.js` | Runs the same 3D scene through WebGL 2 | [Compatible 3D](renderer.md#keep-the-3d-scene-in-webgl-2) |
+| `web/simple-scene.js` | Draws the separate flat illustration | [Simpler scene](fallback.md) |
+| `web/app.js` | Connects the editor, messages, and buttons | [Page](page.md) |
+| `web/card-codec.js` | Checks values and writes or reads a card link | [Sharing](sharing.md) |
+| `web/picture.js` | Arranges the scene and greeting in a PNG | [Pictures](pictures.md) |
+| `web/music.js` | Reads MIDI files and plays them on request | [Music](music.md) |
+| `music/scores.json` | Records the notes and old printed sources | [Music sources](music.md#identify-the-scores) |
+| `web/index.html` | Provides fields, buttons, and dialogs | [Page](page.md) |
+| `web/style.css`, `web/icons.css` | Style the page and draw the present icons | [Page](page.md) |
+| `web/favicon.svg` | Supplies the browser tab icon | [Page](page.md) |
+| `web/lab/index.html`, `web/lab/lab.js`, `web/lab/lab.css` | Provide the guide's live scene controls | [Renderer lab](renderer.md#try-the-scene-controls) |
 
 ## Project settings
 
-`package.blood` names the package, dependencies, capabilities, entry point, and exported symbols. Capabilities describe which host services a native program may use. The browser module has no host imports.
+`package.blood` names the Blood package and its direct dependencies:
 
-`package.lock` pins the first-party packages to a Blood source commit and content hashes. `blood-version` records the compiler version. The build checks that version instead of upgrading it automatically.
+<!-- SNIPPET: package.blood -->
+```blood
+Package {
+    name: "christmas"
+    version: "1.0.0"
+    entry: "christmas.main"
+    deps: [Dep { name: "shader", source: .Blood }, Dep { name: "math", source: .Blood }]
+    caps: [.Fs, .Env, .Stdio]
+```
+<!-- END SNIPPET: package.blood -->
+
+`entry` selects the native preparation program. `caps` lists host services that program may use, including files, environment settings, and terminal output. The WebAssembly (Wasm) module needs no such services from the page.
+
+The exported functions are named explicitly:
+
+<!-- SNIPPET: package.blood -->
+```blood
+    ffi: Ffi { symbols: [
+        "open_card", "close_card", "reset_card", "set_card", "read_card", "scene_frame",
+        "scene_drag", "scene_action", "scene_pick", "scene_snapshot",
+        "project_gift", "snow_point"
+    ] }
+}
+```
+<!-- END SNIPPET: package.blood -->
+
+`reset_card` lets the browser restore the default card and scene. The `ffi` list describes the functions other code can call. `browser.blood` gives them matching `@export` names. The [Wasm chapter](wasm.md) follows the calls from JavaScript into Blood.
+
+`package.lock` pins the package source to a commit and content fingerprint. For example, its math entry is:
+
+<!-- SNIPPET: package.lock -->
+```text
+    LockedDep {
+      name: "math"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.19"
+      commit: "2d107f137191b2c89b36998034017627a48fbf34"
+      hash: "blake3:ed33d581885eda5b049506c1cff471befee739d664fd3d3f40aa65a416eff604"
+      path: "pkg/math"
+    }
+```
+<!-- END SNIPPET: package.lock -->
+
+The lock file makes package selection repeatable. The file `blood-version` records 0.0.19, and the build returns an error for another compiler version.
+
+`package.json` defines the main commands:
+
+<!-- SNIPPET: package.json -->
+```json
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "node tools/test-browser.mjs",
+    "docs": "uvx --from smalldocs==0.5.13 smalldocs render docs --strict",
+    "site": "node tools/site.mjs",
+    "verify": "node tools/verify.mjs"
+```
+<!-- END SNIPPET: package.json -->
+
+`npm run build` produces the runtime files. `npm test` runs the Node.js tests, and `npm run verify` runs the complete sequence. The documentation command pins Smalldocs 0.5.13.
+
+The versions of the development tools are fixed too:
+
+<!-- SNIPPET: package.json -->
+```json
+  "devDependencies": {
+    "naga-wasm": "31.1.0",
+    "playwright": "1.66.1"
+  }
+```
+<!-- END SNIPPET: package.json -->
+
+Naga translates the shader during the build, and Playwright drives browser tests. Card recipients load neither tool. `package-lock.json` records npm's full dependency selection.
+
+## Tools and tests
+
+| File | What it does | Explanation |
+|---|---|---|
+| `tools/toolchain.mjs`, `tools/build.mjs` | Select tools and compile the app | [Build](build.md) |
+| `tools/shader-gl.mjs` | Translate the shader for WebGL 2 | [Shader translation](build.md#translate-the-shader-for-webgl-2) |
+| `tools/music.mjs` | Build the two MIDI files | [Music build](music.md#build-the-midi-files) |
+| `tools/docs.mjs`, `tools/snippets.mjs` | Check nearby excerpts and refresh full listings | [Guide build](build.md#keep-the-guides-source-blocks-current) |
+| `tools/files.mjs`, `tools/site.mjs` | Select and assemble the published files | [Build](build.md) |
+| `tools/server.mjs`, `tools/serve.mjs` | Serve the local site and close it cleanly | [Build](build.md) |
+| `tools/test-linux.sh` | Supply private software screen and audio output | [Linux checks](build.md#give-linux-tests-a-screen-and-sound-output) |
+| `tools/check-links.mjs` | Check local resources and heading links | [Build](build.md) |
+| `tools/verify.mjs` | Run all checks and save the report | [Tests](tests.md) |
+| `tools/test-browser.mjs` | Test the page, input, sharing, and pictures | [Tests](tests.md) |
+| `tools/test-compatibility.mjs` | Compare 3D pictures and test music in three engines | [Compatibility tests](tests.md#compare-the-3d-paths-and-test-music) |
+| `model_tests.blood` | Test Blood behaviour and boundary values | [Tests](tests.md) |
+| `tests/wasm.test.mjs` | Execute the compiled module | [Tests](tests.md) |
+| `tests/card-codec.test.mjs` | Check link formats and text validation | [Tests](tests.md) |
+| `tests/picture.test.mjs` | Check line breaks and combined characters | [Tests](tests.md) |
+| `tests/music.test.mjs` | Check MIDI notes, timing, and damaged input | [Tests](tests.md) |
+| `tests/snippets.test.mjs` | Check that stale teaching excerpts fail | [Guide tests](tests.md#check-the-guide-and-publishing-inputs) |
+| `.github/workflows/pages.yml` | Verify and deploy on GitHub Pages | [Build](build.md#publish-after-verification) |
+
+## Generated files
+
+`generated/scene.blood` holds the authored shader as a Blood string constant. The build creates it so native code and Wasm read the same shader. [Download that generated file](source/generated/scene.blood.txt).
+
+The preparation program writes `web/scene.wgsl`, `web/scene.metal`, and `web/shader.json`. The browser build writes `web/app.wasm` and `web/build.json`. Shader translation produces `web/scene-gl.json`.
+
+The music build writes `web/music/jingle-bells.mid` and `web/music/silent-night.mid`. The [music chapter](music.md) links both downloads and their printed sources.
+
+You can [download the compiled Wasm](https://rahuldave.com/christmas2026/app.wasm), [read its build record](https://rahuldave.com/christmas2026/build.json), or [inspect the shader controls](https://rahuldave.com/christmas2026/shader.json).
+
+Files under `build/` are local preparation and test outputs. The site does not publish that directory. The final verification report is copied to `web/verification.json` for publication.
+
+## Guide and licenses
+
+`docs/_smalldocs.yml` selects pages and navigation. `docs/assets/guide.css` adjusts Folio's colours and layout. The [build chapter](build.md) includes their source and downloads.
+
+`README.md` explains how to start. `AGENTS.md` records instructions for coding agents. `LICENSE` covers the project's own code, and `web/COPYING.txt` carries Blood's MIT notice for the compiled program and shader helpers.
+
+Blood is copyright 2026 Anomaly. The guide uses [Smalldocs](https://docs.smallish.dev/) with a local copy of the [Folio theme](https://github.com/rahuldave/smalldocs-folio). Its writing follows [nossaifd](https://github.com/rahuldave/nossaifd), including credit to Rosalind Reid for advice about explanations and document structure.
+
+## Read the complete files
+
+The excerpts above come from these files. Each listing below is the whole file used by the build. You can also download it as plain text.
+
+### package.blood
+
+[Download package.blood](source/package.blood.txt).
 
 <!-- SOURCE: package.blood -->
 ```blood
@@ -41,13 +167,17 @@ Package {
     deps: [Dep { name: "shader", source: .Blood }, Dep { name: "math", source: .Blood }]
     caps: [.Fs, .Env, .Stdio]
     ffi: Ffi { symbols: [
-        "open_card", "close_card", "set_card", "read_card", "scene_frame",
+        "open_card", "close_card", "reset_card", "set_card", "read_card", "scene_frame",
         "scene_drag", "scene_action", "scene_pick", "scene_snapshot",
         "project_gift", "snow_point"
     ] }
 }
 ```
 <!-- END SOURCE: package.blood -->
+
+### package.lock
+
+[Download package.lock](source/package.lock.txt).
 
 <!-- SOURCE: package.lock -->
 ```text
@@ -85,19 +215,25 @@ Lock {
 ```
 <!-- END SOURCE: package.lock -->
 
+### blood-version
+
+[Download blood-version](source/blood-version.txt).
+
 <!-- SOURCE: blood-version -->
 ```text
 0.0.19
 ```
 <!-- END SOURCE: blood-version -->
 
-`package.json` names the build and test commands. Playwright drives the browser tests. The pinned `naga-wasm` dependency translates the shader during the build. `package-lock.json` records the npm dependency versions. The published app loads neither Playwright nor the translator.
+### package.json
+
+[Download package.json](source/package.json.txt).
 
 <!-- SOURCE: package.json -->
 ```json
 {
   "name": "christmas2026",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -115,42 +251,3 @@ Lock {
 }
 ```
 <!-- END SOURCE: package.json -->
-
-## Tools and tests
-
-| File | Purpose | Explanation |
-|---|---|---|
-| `tools/toolchain.mjs`, `tools/build.mjs` | Tool selection and compilation | [Build](build.md) |
-| `tools/shader-gl.mjs` | Translate Blood's shader for WebGL 2 | [Shader translation](build.md#translate-the-shader-for-webgl-2) |
-| `tools/music.mjs` | Build the two MIDI files | [Music build](music.md#build-the-midi-files) |
-| `tools/docs.mjs`, `tools/files.mjs` | Source listings and explicit file lists | [Build](build.md) |
-| `tools/site.mjs` | Assemble and inspect the website | [Build](build.md) |
-| `tools/server.mjs`, `tools/serve.mjs` | Local HTTP server and cleanup | [Build](build.md) |
-| `tools/check-links.mjs` | Internal resource and anchor checks | [Build](build.md) |
-| `tools/verify.mjs` | Full verification sequence and report | [Tests](tests.md) |
-| `tools/test-browser.mjs` | Browser, graphics, sharing, phone, and image checks | [Tests](tests.md) |
-| `tools/test-compatibility.mjs` | WebGL artwork comparisons and MIDI checks in three engines | [Compatibility tests](tests.md#compare-the-3d-paths-and-test-music) |
-| `model_tests.blood` | Blood behavior and boundary cases | [Tests](tests.md) |
-| `tests/wasm.test.mjs` | Execute the compiled module | [Tests](tests.md) |
-| `tests/card-codec.test.mjs` | URL and text validation checks | [Tests](tests.md) |
-| `tests/picture.test.mjs` | Paragraph and combined-character layout checks | [Tests](tests.md) |
-| `tests/music.test.mjs` | MIDI notes, timing, and malformed-input checks | [Tests](tests.md) |
-| `.github/workflows/pages.yml` | Verify and deploy on GitHub Pages | [Build](build.md) |
-
-## Generated files
-
-`generated/scene.blood` contains the authored shader as a Blood string constant. It is generated by `tools/build.mjs`. [Download the generated constant](source/generated/scene.blood.txt).
-
-The native preparation program writes `web/scene.wgsl`, `web/scene.metal`, and `web/shader.json`. The controls description comes from the shader's annotations. The browser build writes `web/app.wasm` and `web/build.json`.
-
-`tools/shader-gl.mjs` produces the programs stored in `web/scene-gl.json`. `tools/music.mjs` produces `web/music/jingle-bells.mid` and `web/music/silent-night.mid`. The [music page](music.md) links the MIDI downloads and their printed sources.
-
-You can [download the compiled Wasm](https://rahuldave.com/christmas2026/app.wasm), [read its build record](https://rahuldave.com/christmas2026/build.json), or [inspect the shader controls](https://rahuldave.com/christmas2026/shader.json). The files under `build/` are local test and preparation outputs. The site assembler does not publish that directory.
-
-## Guide and licenses
-
-`docs/_smalldocs.yml` selects pages and navigation. `docs/assets/guide.css` adjusts the Folio theme. The [build page](build.md) includes both files. The other Markdown files are the guide pages you are reading.
-
-The repository's `README.md` explains how to start, and `AGENTS.md` records the workflow for coding agents. `LICENSE` covers the project's own code. `web/COPYING.txt` also carries Blood's MIT notice for the compiled program and shader helpers.
-
-Blood is copyright 2026 Anomaly. The guide uses [Smalldocs](https://docs.smallish.dev/) and a local copy of the [Folio theme](https://github.com/rahuldave/smalldocs-folio). The writing follows [nossaifd](https://github.com/rahuldave/nossaifd), including its credit to Rosalind Reid for advice about explanations and document structure.

@@ -72,6 +72,26 @@ test('real Wasm projects clickable presents', async () => {
     assert.equal(core.giftPoint(3, 900, 700), null);
   } finally { core.close(); }
 });
+test('a new card resets the real Blood scene and respects reduced motion', async () => {
+  for (const reduced of [false, true]) {
+    const core = await open({ reduced });
+    try {
+      const originalCard = core.card, originalScene = core.snapshot();
+      core.setCard({ ...originalCard, recipient: 'Received name', memory: 'Private message', music: 2, palette: 2 });
+      core.drag(0.2, 0.1); core.action(5); core.action(1);
+      core.frame(1, 800, 600); core.frame(1.1, 800, 600);
+      core.newCard();
+      assert.deepEqual(core.card, originalCard);
+      assert.deepEqual(core.snapshot(), originalScene);
+      assert.equal(core.frame(2, 800, 600).params.length, 32);
+      for (let i = 0; i < 10; i++) core.newCard();
+      const warmed = core.memoryBytes;
+      for (let i = 0; i < 40; i++) core.newCard();
+      assert.ok(core.memoryBytes <= warmed + 65536, `${warmed} grew to ${core.memoryBytes}`);
+    } finally { core.close(); }
+    assert.throws(() => core.newCard(), /closed/);
+  }
+});
 test('repeated Wasm frames do not grow memory without a bound', async () => {
   const core = await open();
   try {

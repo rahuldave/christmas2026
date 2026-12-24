@@ -2,56 +2,280 @@
 title: Draw the winter scene
 ---
 
-`scene.wgsl` draws the globe's picture. WGSL is the WebGPU Shading Language, which browsers compile for the graphics card. Blood's `shader` package reads the source, checks its supported language subset, and adds shared functions and drawing entry points.
+A shader calculates pixel colours. The authored shader is `scene.wgsl`. WGSL is the shader language WebGPU accepts. WebGPU is a browser interface for graphics. Blood's shader package reads WGSL and adds the code needed to call it.
 
-The scene uses ray intersections. For each pixel, the shader constructs a line from the camera into the scene. It finds the closest object on that line and calculates its colour.
+This globe uses simple mathematical shapes. For each pixel, the shader follows a line from the camera into the scene and finds the nearest shape. It does not load a model made from thousands of triangles.
+
+Build it with `npm run build` and try it in the [live scene controls](renderer.md#try-the-scene-controls). The [run page](run.md) explains how to open your local build.
 
 ## Send settings to the shader
 
-The `Params` structure holds camera angles, zoom, snow amount, shake strength, lights, theme, and opened presents. Annotations above its fields describe defaults and controls. Blood reads those annotations and calculates the memory layout.
+The `Params` structure declares the values the scene can change:
 
-`Scene.param_values` supplies values in the same order. `shader.pack_params` places them in 32 bytes. A second 32-byte buffer holds the canvas size, time, display scale, pointer position, and seed.
+<!-- SNIPPET: scene.wgsl -->
+```wgsl
+struct Params {
+  // @angle default(-0.16)
+  yaw: f32,
+  // @range(0.08, 0.75) default(0.23)
+  pitch: f32,
+  // @range(0.8, 1.3) default(1.0)
+  zoom: f32,
+  // @range(0, 1) default(0.55)
+  snow: f32,
+  // @range(0, 1) default(0)
+  shake: f32,
+  // @bool default(true)
+  lights: u32,
+  // @enum(evergreen, cranberry, blue) default(evergreen)
+  palette: u32,
+  // @hidden default(0)
+  opened: u32,
+```
+<!-- END SNIPPET: scene.wgsl -->
 
-| Buffer | Binding | Contents |
-|---|---|---|
-| Frame | 0 | Resolution, time, scale, pointer, seed |
-| Parameters | 1 | Camera, snow, shake, lights, theme, opened flags |
+`yaw`, `pitch`, and `zoom` control the camera. `snow` and `shake` affect the flakes. The remaining fields choose the lights, colour theme, and opened presents.
 
-The [renderer](renderer.md) connects both buffers to the drawing pipeline, the graphics setup that runs the shader. The WebGPU and WebGL 2 paths use the same two 32-byte blocks.
+The `// @...` comments describe controls and defaults to Blood's shader reader. For example, `@range(0, 1)` gives the allowed snow range. `@hidden` keeps `opened` out of the generated controls.
+
+Blood supplies matching values in the same order:
+
+<!-- SNIPPET: model.blood -->
+```blood
+pub fn Scene.param_values(s: Scene) -> Vec<shader.V> {
+    [shader.vf1(s.yaw), shader.vf1(s.pitch), shader.vf1(s.zoom), shader.vf1(s.card.snow),
+        shader.vf1(s.shake), shader.vint(shader.K_U, 1, if s.card.lights { 1 } else { 0 }, 0, 0, 0),
+        shader.vint(shader.K_U, 1, s.card.palette, 0, 0, 0),
+        shader.vint(shader.K_U, 1, s.opened, 0, 0, 0)]
+}
+```
+<!-- END SNIPPET: model.blood -->
+
+`shader.vf1` describes one fractional number. `shader.vint` describes an integer value. The layout specifies where each value belongs in a block of bytes. These helpers place the values there without JavaScript calculating the positions.
+
+`shade` is called for a pixel. It builds the same camera as the [Blood model](model.md#find-the-camera-and-the-clicked-present):
+
+<!-- SNIPPET: scene.wgsl -->
+```wgsl
+fn shade(uv: vec2f, px: vec2f) -> vec4f {
+  let ratio = frame.resolution.x / frame.resolution.y;
+  let screen = (uv * 2.0 - 1.0) * vec2f(ratio, -1.0);
+  let look_at = vec3f(0.0, 1.02, 0.0);
+  let cp = cos(params.pitch);
+  let ro = look_at + vec3f(sin(params.yaw) * cp, sin(params.pitch), cos(params.yaw) * cp) * (4.65 / params.zoom);
+  let forward = normalize(look_at - ro);
+  let right = normalize(cross(forward, vec3f(0.0, 1.0, 0.0)));
+  let up = cross(right, forward);
+  let rd = normalize(forward * 2.4 + screen.x * right + screen.y * up);
+```
+<!-- END SNIPPET: scene.wgsl -->
+
+`uv` gives a position across the image from 0 to 1. `ratio` keeps the globe's shape correct in a wide or tall canvas. `ro` is the camera position and `rd` is the direction through this pixel. Those short names are used throughout the shape calculations.
 
 ## Build the scene from shapes
 
-The base and snow island are cylinders. The tree is three cones. The cabin, roof boards, chimney, presents, and star use boxes. `sphere_hit` handles snowflakes and the glass shell.
+Each hit function returns a distance along that line. A value of 100 means a miss, far beyond this small scene. `trace` keeps the nearest distance and an object number:
 
-| Function | Work |
-|---|---|
-| `sphere_hit`, `box_hit`, `cone_hit`, `cylinder_hit` | Find the first intersection with a shape |
-| `nearest` | Keep the closest shape reached so far |
-| `rotate_z`, `roof_hit` | Rotate a ray to intersect a sloping roof board |
-| `gift_center`, `gift_size` | Describe the present boxes |
-| `trace` | Test the scene's solid shapes |
-| `box_normal`, `normal_at` | Find the direction that a surface faces |
-| `pine_color`, `gift_color` | Choose colours for the theme |
-| `surface_color` | Add surface colour, lighting, windows, and ribbons |
-| `shade` | Construct the camera ray and combine the picture |
+<!-- SNIPPET: scene.wgsl -->
+```wgsl
+fn trace(ro: vec3f, rd: vec3f) -> vec2f {
+  var hit = vec2f(100.0, 0.0);
+  hit = nearest(hit, cylinder_hit(ro, rd, 1.10, -0.20, 0.015), 1.0);
+  hit = nearest(hit, cylinder_hit(ro, rd, 1.125, -0.045, 0.015), 2.0);
+  hit = nearest(hit, cylinder_hit(ro, rd, 1.06, 0.015, 0.115), 3.0);
+  hit = nearest(hit, cone_hit(ro, rd, vec3f(-0.35, 0.19, -0.08), 0.57, 0.90), 4.0);
+  hit = nearest(hit, cone_hit(ro, rd, vec3f(-0.35, 0.69, -0.08), 0.43, 0.77), 5.0);
+  hit = nearest(hit, cone_hit(ro, rd, vec3f(-0.35, 1.15, -0.08), 0.30, 0.68), 6.0);
+  hit = nearest(hit, box_hit(ro, rd, vec3f(0.47, 0.34, -0.24), vec3f(0.27, 0.225, 0.25)), 7.0);
+  hit = nearest(hit, roof_hit(ro, rd, -1.0), 8.0);
+  hit = nearest(hit, roof_hit(ro, rd, 1.0), 9.0);
+  hit = nearest(hit, box_hit(ro, rd, vec3f(0.65, 0.76, -0.35), vec3f(0.048, 0.16, 0.055)), 10.0);
+```
+<!-- END SNIPPET: scene.wgsl -->
 
-A surface normal is a direction perpendicular to the surface. The shader compares that direction with the light direction. Surfaces facing the light become brighter. The cabin windows, tree lights, and star also add their own colour.
+The first cylinders make the base and ground. Three cones make the tree. A box makes the cabin, and two tilted boxes make its roof. The last box here is its chimney.
 
-The tree's snow and needles are patterns calculated from the point on the cone. Present ribbons are thin bands across box faces. Those patterns avoid image downloads.
+The `nearest` helper keeps the closer of two candidates:
+
+<!-- SNIPPET: scene.wgsl -->
+```wgsl
+fn nearest(a: vec2f, distance: f32, id: f32) -> vec2f {
+  return select(a, vec2f(distance, id), distance < a.x);
+}
+```
+<!-- END SNIPPET: scene.wgsl -->
+
+`a.x` holds the current distance. The returned pair contains the new distance and object number only when the candidate is closer. That number later selects the object's colour.
+
+The presents use the same loop and positions as the picking model:
+
+<!-- SNIPPET: scene.wgsl -->
+```wgsl
+  for (var i = 0u; i < 3u; i++) {
+    hit = nearest(hit, box_hit(ro, rd, gift_center(i), gift_size(i)), 20.0 + f32(i));
+  }
+  return hit;
+}
+```
+<!-- END SNIPPET: scene.wgsl -->
+
+Numbers 20, 21, and 22 identify the presents. Moving one requires changing both the shader and the corresponding Blood position so the visible box and its click area still agree.
+
+`shade` then colours the nearest surface:
+
+<!-- SNIPPET: scene.wgsl -->
+```wgsl
+  let hit = trace(ro, rd);
+  var color = background;
+  if (hit.x < 99.0) {
+    let p = ro + rd * hit.x;
+    color = surface_color(p, normal_at(p, hit.y), hit.y, rd);
+  }
+```
+<!-- END SNIPPET: scene.wgsl -->
+
+`p` is the hit point. `normal_at` gives the direction facing out of the surface, which `surface_color` uses to calculate light and shade.
+
+The lighting calculation combines the surface colour with sky light, shine, and light from bulbs or windows:
+
+<!-- SNIPPET: scene.wgsl -->
+```wgsl
+  let sun = normalize(vec3f(-0.6, 1.0, 1.4));
+  let diffuse = max(0.0, dot(n, sun));
+  let sky = 0.40 + 0.12 * n.y;
+  var color = base * (sky + diffuse * 0.62);
+  let shine = pow(max(0.0, dot(reflect(-sun, n), -rd)), 40.0);
+  color += vec3f(0.14, 0.12, 0.09) * shine;
+  color += emission;
+```
+<!-- END SNIPPET: scene.wgsl -->
+
+The dot product measures how much the surface faces the light. `sky` adds gentle light even on the shaded side. `shine` adds a bright reflection, and `emission` adds light from bulbs or windows.
+
+The tree's bulbs only add light when the card asks for it:
+
+<!-- SNIPPET: scene.wgsl -->
+```wgsl
+    if (params.lights != 0u) {
+      let twinkle = 0.8 + 0.2 * sin(frame.time * 1.7 + p.y * 21.0);
+      emission = vec3f(1.0, 0.58, 0.19) * bulbs * twinkle * 1.9;
+    }
+```
+<!-- END SNIPPET: scene.wgsl -->
+
+`frame.time` makes them twinkle. Pause the globe and the twinkle stops because Blood stops advancing that time.
 
 ## Add snow and glass
 
-The shader tests up to 64 snowflakes. Each flake has a repeatable position from the scene seed. Time moves the flakes down, while a shake changes their height and angle. A flake behind a solid object does not cover it.
+The shader considers at most 64 small spheres for snow:
 
-The glass shell adds edge light and broad reflections. It does not bend the view through a physically simulated glass volume. The scene also uses simple lighting instead of a full simulation of reflected light and shadows.
+<!-- SNIPPET: scene.wgsl -->
+```wgsl
+  // Snow is a small set of spheres. It shares the camera and depth of the solid scene.
+  for (var i = 0u; i < 64u; i++) {
+    let index = f32(i);
+    let random = hash33(vec3f(index + frame.seed, index * 1.7, 12.0));
+    let count = 12.0 + params.snow * 52.0;
+    if (index < count && params.snow > 0.001) {
+      let speed = 0.12 + random.z * 0.13;
+      let y = fract(random.y - frame.time * speed * 0.18 + params.shake * random.x) * 2.2 + 0.15;
+      let a = random.x * TAU + frame.time * 0.08 + params.shake * sin(index) * 2.0;
+      let radius = sqrt(random.z) * 0.91;
+      let center = vec3f(cos(a) * radius, y, sin(a) * radius);
+```
+<!-- END SNIPPET: scene.wgsl -->
 
-Blood places a shared limit of 256 loop iterations on each pixel. The shader uses direct shape intersections instead of a long search along each ray. The snow loop and present loop fit within that limit.
+The seed and flake number choose repeatable starting values. `count` ranges from 12 to 64, but a snow setting near zero skips them all. Time moves the flakes. Shake changes their height and angle.
+
+Each visible flake must sit inside the globe and in front of the solid object behind it:
+
+<!-- SNIPPET: scene.wgsl -->
+```wgsl
+      if (length(center - vec3f(0.0, 1.18, 0.0)) < 1.23) {
+        let t = sphere_hit(ro, rd, center, 0.009 + random.z * 0.009);
+        if (t < hit.x) { color = mix(color, vec3f(0.85, 0.91, 0.95), 0.90); }
+      }
+    }
+  }
+```
+<!-- END SNIPPET: scene.wgsl -->
+
+`t < hit.x` is that depth check. It stops a flake behind the cabin from being painted over the cabin.
+
+The glass begins with another sphere hit:
+
+<!-- SNIPPET: scene.wgsl -->
+```wgsl
+  // The glass is a clear shell with edge light and two broad studio reflections.
+  let glass_t = sphere_hit(ro, rd, vec3f(0.0, 1.18, 0.0), 1.30);
+  if (glass_t < 99.0 && (hit.x > glass_t || hit.y > 2.5)) {
+    let p = ro + rd * glass_t;
+    let n = normalize(p - vec3f(0.0, 1.18, 0.0));
+    let rim = pow(1.0 - max(0.0, dot(n, -rd)), 3.0);
+    let reflected = reflect(rd, n);
+```
+<!-- END SNIPPET: scene.wgsl -->
+
+The surface direction `n` and viewing direction `rd` give `rim`, which brightens the edge. The remaining glass code adds two broad reflections. The effect gives the glass a clear shell without bending the view through its volume.
+
+The final colour is converted for display:
+
+<!-- SNIPPET: scene.wgsl -->
+```wgsl
+  // Keep the scene in the same display colour space as the surrounding page.
+  color = linear_to_srgb(color);
+  color += vec3f(grain(px, 0.004));
+  return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)), 1.0);
+}
+```
+<!-- END SNIPPET: scene.wgsl -->
+
+The result contains red, green, blue, and opacity. Opacity 1 makes the pixel fully opaque, and a little grain softens the perfectly smooth image.
+
+Blood can also calculate shader pixels on the CPU, the computer's main processor. That renderer permits at most 256 loop steps per pixel. Calculating shape hits directly and limiting the snow loop keep this scene within that limit.
+
+The project uses a small scene renderer. It has no general loader for 3D models made from triangles and no full simulation of materials' physical properties.
 
 ## Prepare the browser and Metal versions
 
-`main.blood` is a native preparation program. It loads the shader, writes the assembled WGSL module, and calls `Shader.msl()` to generate Metal source. It also writes the controls description and renders a small reference image on the CPU.
+`main.blood` runs on the build machine. It loads the same shader source used by the Wasm program:
 
-The WebGPU path uses the WGSL version. The [build](build.md#translate-the-shader-for-webgl-2) also translates that WGSL for WebGL 2 to show the same scene. The Metal source shows how the same supported shader can target a native Mac host. This project does not ship a native Mac app or claim to test that generated source in a native window.
+<!-- SNIPPET: main.blood -->
+```blood
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, shader.Error } {
+    let sh = shader.load_source("christmas", SCENE_SOURCE)?
+    let values = shader.default_values(sh.schema)
+    let texts: Vec<str> = [p.default.clone() for p in sh.schema.params]
+    std.sys.write_text("web/scene.wgsl", sh.wgsl)?
+    std.sys.write_text("web/scene.metal", sh.msl()?)?
+    std.sys.write_text("web/shader.json", shader.controls_json(sh, values, texts))?
+```
+<!-- END SNIPPET: main.blood -->
+
+`needs` lists the host services this program may use. Here, those services are files and terminal output. `fails` lists the failures it can pass back. Each `?` stops the program if that operation fails.
+
+`sh.wgsl` is the assembled browser shader. `sh.msl()` produces Metal source for Apple's graphics system. `controls_json` writes the control descriptions used to inspect the shader. Producing Metal source does not mean this project runs a native Metal window.
+
+The program also makes a tiny reference picture on the CPU:
+
+<!-- SNIPPET: main.blood -->
+```blood
+    let rgba: Vec<u8> = []
+    sh.render_frame(values, shader.frame_values(8, 8, 0.0, 1.0, 0.5, 0.5, 26.0), mut rgba)?
+    std.sys.Fs.write("build/reference.rgba", rgba)?
+    std.sys.Stdio.write_out("Prepared WGSL, Metal, controls, and an 8 by 8 CPU reference.\n")?
+```
+<!-- END SNIPPET: main.blood -->
+
+That file has 8 by 8 pixels, with four bytes per pixel. The browser tests draw the same settings on the graphics hardware and compare the results.
+
+The build translates the assembled WGSL for WebGL 2, another browser graphics interface. The [translation chapter](build.md#translate-the-shader-for-webgl-2) explains the coordinate adjustment that keeps both 3D pictures aligned.
+
+## Read the complete files
+
+The excerpts above come from these files. Each listing below is the whole file used by the build. You can also download it as plain text.
+
+### main.blood
 
 [Download main.blood](source/main.blood.txt).
 
@@ -74,11 +298,9 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, shade
 ```
 <!-- END SOURCE: main.blood -->
 
-## Read the complete shader
+### scene.wgsl
 
-The authored source below uses helpers that Blood adds, such as `rot2`, `hash33`, `linear_to_srgb`, and `grain`. The browser loads the assembled source in [scene.wgsl](https://rahuldave.com/christmas2026/scene.wgsl), which also contains those helpers.
-
-[Download the authored shader](source/scene.wgsl.txt) or [download the generated Metal source](https://rahuldave.com/christmas2026/scene.metal).
+[Download scene.wgsl](source/scene.wgsl.txt).
 
 <!-- SOURCE: scene.wgsl -->
 ```wgsl

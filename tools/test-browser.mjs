@@ -93,6 +93,125 @@ async function savePicture(page, label) {
   check(bytes.length > 30000, `${label} exports a rendered PNG card`);
 }
 
+async function checkNewCard(page, base, defaults, label, touch = false) {
+  const received = await page.evaluate(() => christmasApp.snapshot().card);
+  const originalURL = page.url();
+  const activate = locator => touch ? locator.tap() : locator.click();
+  await activate(page.getByRole('button', { name: 'Edit this card' }));
+  assert.equal(await page.locator('#editor-dialog').getByLabel('To', { exact: true }).inputValue(), received.recipient);
+  assert.equal(page.url(), originalURL);
+  await activate(page.getByRole('button', { name: 'Close the card editor' }));
+  await activate(page.getByRole('button', { name: 'Make your own' }));
+  const fresh = await page.evaluate(() => christmasApp.snapshot());
+  assert.deepEqual(fresh.card, defaults);
+  assert.equal(fresh.opened, 0); assert.equal(fresh.shake, 0); assert.equal(fresh.music.playing, 0);
+  assert.equal(fresh.paused, await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches));
+  assert.ok(Math.abs(fresh.yaw + 0.16) < 1e-6 && Math.abs(fresh.pitch - 0.23) < 1e-6 && fresh.zoom === 1);
+  assert.equal(page.url(), new URL(base).origin + new URL(base).pathname);
+  assert.equal(await page.locator('#editor-dialog').getByLabel('To', { exact: true }).inputValue(), defaults.recipient);
+  check(true, label + ' Make your own clears the URL and received data; Edit this card keeps them');
+  await activate(page.getByRole('button', { name: 'Close the card editor' }));
+  await page.reload(); await page.locator('body[data-ready="true"]').waitFor();
+  assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), defaults);
+  check(true, label + ' reload after starting a new card cannot restore the received messages');
+}
+
+async function checkPendingCardWork(context, base, card, defaults) {
+  const received = { ...card, greeting: 'A warm Christmas. '.repeat(12) };
+  const hash = await encodeCard(received);
+  assert.ok(hash.startsWith('#card=1z.'));
+  for (const asset of ['app.js', 'app.wasm']) {
+    const loading = await context.newPage();
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    try {
+      await loading.route('**/' + asset + '*', async route => { await gate; await route.continue(); });
+      const requested = loading.waitForRequest('**/' + asset + '*');
+      await loading.goto(base + hash, { waitUntil: 'commit' });
+      await requested;
+      await loading.locator('#skip-card').focus(); await loading.keyboard.press('Enter');
+      assert.equal(loading.url(), base + hash);
+      if (asset === 'app.wasm') assert.equal(await loading.evaluate(() => document.activeElement.id), 'card-letter');
+      release();
+      await loading.locator('body[data-ready="true"]').waitFor();
+      assert.equal(await loading.evaluate(() => christmasApp.snapshot().card.recipient), card.recipient);
+      check(true, 'Keyboard skip preserves the personal URL while ' + asset + ' is still loading');
+    } finally { release(); await loading.close(); }
+  }
+  for (const operation of ['share', 'preview', 'decode', 'edited-preview']) {
+    const page = await context.newPage();
+    try {
+      await page.addInitScript(() => {
+        window.cardStreams = {};
+        for (const name of ['CompressionStream', 'DecompressionStream']) {
+          const Native = window[name];
+          let release;
+          const gate = new Promise(resolve => { release = resolve; });
+          const state = { holding: false, held: false, flushed: false, release() { state.holding = false; release(); } };
+          window.cardStreams[name] = state;
+          window[name] = class {
+            constructor(format) {
+              const stream = new Native(format);
+              return { writable: stream.writable, readable: stream.readable.pipeThrough(new TransformStream({
+                async transform(chunk, controller) {
+                  if (state.holding) { state.held = true; await gate; }
+                  controller.enqueue(chunk);
+                },
+                flush() { state.flushed = true; },
+              })) };
+            }
+          };
+        }
+      });
+      await ready(page, base + hash);
+      const stream = operation === 'decode' ? 'DecompressionStream' : 'CompressionStream';
+      await page.evaluate(name => { cardStreams[name].holding = true; cardStreams[name].flushed = false; }, stream);
+      if (operation === 'decode') {
+        await page.evaluate(next => { location.hash = next; }, await encodeCard({ ...card, greeting: 'A different Christmas. '.repeat(10) }));
+      } else if (operation === 'share') {
+        await page.getByRole('button', { name: 'Share this card' }).click();
+      } else {
+        await page.getByRole('button', { name: 'Edit this card' }).click();
+        await page.locator('#editor-dialog').getByLabel('To', { exact: true }).fill('An unsaved recipient');
+        await page.getByRole('button', { name: 'Preview my card' }).click();
+      }
+      await page.waitForFunction(name => cardStreams[name].held, stream);
+      if (operation === 'edited-preview') {
+        await page.locator('#editor-dialog').getByLabel('To', { exact: true }).fill('Newer typed name');
+        await page.evaluate(name => cardStreams[name].release(), stream);
+        await page.waitForFunction(name => cardStreams[name].flushed, stream);
+        await page.waitForFunction(() => document.getElementById('editor-error').textContent.includes('draft changed'));
+        assert.equal(page.url(), base + hash);
+        assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), received);
+        assert.equal(await page.locator('#editor-dialog').evaluate(dialog => dialog.open), true);
+        assert.equal(await page.locator('#editor-dialog').getByLabel('To', { exact: true }).inputValue(), 'Newer typed name');
+        check(true, 'Typing during a pending preview keeps the latest draft and the current card intact');
+        continue;
+      }
+      if (operation === 'preview') await page.getByRole('button', { name: 'Close the card editor' }).click();
+      await page.getByRole('button', { name: 'Make your own' }).click();
+      await page.evaluate(name => cardStreams[name].release(), stream);
+      await page.waitForFunction(name => cardStreams[name].flushed, stream);
+      await page.waitForTimeout(100);
+      assert.equal(page.url(), new URL(base).origin + new URL(base).pathname);
+      assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), defaults);
+      assert.equal(await page.locator('#editor-dialog').getByLabel('To', { exact: true }).inputValue(), defaults.recipient);
+      assert.equal(await page.locator('#share-dialog').evaluate(dialog => dialog.open), false);
+      assert.equal(await page.locator('#share-url').inputValue(), '');
+      check(true, 'A delayed ' + operation + ' cannot restore old messages or a URL after Make your own');
+    } finally { await page.close(); }
+  }
+  const page = await context.newPage();
+  try {
+    await ready(page, base + hash);
+    await page.evaluate(() => { location.hash = ''; });
+    await page.waitForFunction(() => christmasApp.snapshot().card.recipient === 'You');
+    assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), defaults);
+    assert.equal(new URL(page.url()).hash, '');
+    check(true, 'Clearing the fragment directly resets the visible card too');
+  } finally { await page.close(); }
+}
+
 try {
   const base = remote >= 0 ? process.argv[remote + 1]
     : (site = await startServer(join(root, flags.has('--web') ? 'web' : '_site'))).url;
@@ -144,7 +263,7 @@ try {
     await pause(160);
     check((await page.evaluate(() => christmasApp.snapshot().time)) === time, 'Pause freezes the scene clock');
 
-    await page.getByRole('button', { name: 'Make it yours' }).click();
+    await page.getByRole('button', { name: 'Make your own' }).click();
     const editor = page.locator('#editor-dialog');
     await editor.getByLabel('To', { exact: true }).fill('Mira 🎄');
     await editor.getByLabel('From', { exact: true }).fill('Rahul');
@@ -174,13 +293,25 @@ try {
     recipient.on('pageerror', error => errors.push(error.message));
     await ready(recipient, link);
     assert.equal(await recipient.locator('#recipient').innerText(), 'Mira 🎄');
+    await recipient.locator('#skip-card').focus();
+    await recipient.keyboard.press('Enter');
+    assert.equal(recipient.url(), link);
+    assert.equal(await recipient.evaluate(() => document.activeElement.id), 'card-letter');
+    await recipient.reload(); await recipient.locator('body[data-ready="true"]').waitFor();
+    assert.deepEqual(await recipient.evaluate(() => christmasApp.snapshot().card), card);
+    check(true, 'Keyboard skip focuses the greeting and preserves the card link through reload');
     for (let i = 0; i < 3; i++) {
       await recipient.locator(`[data-gift="${i}"]`).click();
       assert.equal(await recipient.locator('#gift-message').innerText(), card[['memory', 'thanks', 'wish'][i]]);
       await recipient.getByRole('button', { name: 'Back to the globe' }).click();
     }
     check((await recipient.evaluate(() => christmasApp.snapshot().opened)) === 7, 'A fresh recipient opens every message from the URL');
+    await checkNewCard(recipient, base, first.card, 'Chromium');
+    await ready(recipient, link);
+    assert.deepEqual(await recipient.evaluate(() => christmasApp.snapshot().card), card);
+    check(true, 'Starting a new card leaves the original shared link unchanged');
     await recipient.close();
+    await checkPendingCardWork(context, base, card, first.card);
 
     const simple = await context.newPage(); simple.on('pageerror', error => errors.push(error.message));
     await ready(simple, base + '?view=simple' + new URL(link).hash);
@@ -337,11 +468,11 @@ try {
         }, true);
       }
     });
-    check(await mobile.getByRole('button', { name: 'Make it yours' }).isVisible(), 'Phone layout keeps the card editor available');
+    check(await mobile.getByRole('button', { name: 'Make your own' }).isVisible(), 'Phone layout keeps the card editor available');
     check(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Phone layout has no horizontal overflow');
     await mobile.bringToFront();
     try {
-      await touchTap(mobile.getByRole('button', { name: 'Make it yours' }));
+      await touchTap(mobile.getByRole('button', { name: 'Edit this card' }));
       await mobile.locator('#editor-dialog').waitFor({ state: 'visible' });
       await touchTap(mobile.getByRole('button', { name: 'Close the card editor' }));
       await mobile.locator('#editor-dialog').waitFor({ state: 'hidden' });
@@ -399,6 +530,7 @@ try {
     check(true, 'Closing a present restores focus to the button that opened it');
     await screenshot(mobile, 'mobile.png');
     await touch.detach();
+    await checkNewCard(mobile, base, first.card, 'Phone touch', true);
     await mobileContext.close();
     await browser.close(); browser = null;
 
@@ -414,11 +546,12 @@ try {
         await page.locator('[data-gift="0"]').click();
         assert.equal(await page.locator('#gift-message').innerText(), card.memory);
         await page.getByRole('button', { name: 'Back to the globe' }).click();
-        await page.getByRole('button', { name: 'Make it yours' }).click();
+        await page.getByRole('button', { name: 'Edit this card' }).click();
         await page.locator('#editor-dialog').getByLabel('To', { exact: true }).fill('Another friend');
         await page.getByRole('button', { name: 'Preview my card' }).click();
         await page.locator('#editor-dialog').waitFor({ state: 'hidden' });
         assert.equal(await page.locator('#recipient').innerText(), 'Another friend');
+        await checkNewCard(page, base, first.card, name);
         await ready(page, base + '?view=simple' + new URL(link).hash);
         await page.locator('[data-gift="2"]').click();
         assert.equal(await page.locator('#gift-message').innerText(), card.wish);

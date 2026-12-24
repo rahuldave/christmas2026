@@ -1,5 +1,5 @@
-import { drawSimpleScene } from './simple-scene.js?v=1.1.0';
-import { createWebGLRenderer } from './webgl-renderer.js?v=1.1.0';
+import { drawSimpleScene } from './simple-scene.js?v=1.1.1';
+import { createWebGLRenderer } from './webgl-renderer.js?v=1.1.1';
 
 function dimensions(canvas) {
   const { width, height } = canvas.getBoundingClientRect();
@@ -18,7 +18,7 @@ export async function createRenderer(canvas, core, { simple = false, webgl = fal
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'low-power' });
       if (!adapter) throw Error('No graphics adapter');
       device = await adapter.requestDevice();
-      const response = await fetch(new URL('scene.wgsl?v=1.1.0', import.meta.url));
+      const response = await fetch(new URL('scene.wgsl?v=1.1.1', import.meta.url));
       if (!response.ok) throw Error('Shader missing');
       const code = await response.text();
       const shader = device.createShaderModule({ code });
