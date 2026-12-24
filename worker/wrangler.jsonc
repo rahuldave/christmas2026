@@ -1,0 +1,16 @@
+{
+  "name": "christmas2026",
+  "main": "index.js",
+  "account_id": "43b7fd4c70ecf1d5034f0f78164e2605",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "r2_buckets": [{ "binding": "CARDS", "bucket_name": "christmas2026-cards" }],
+  "durable_objects": { "bindings": [{ "name": "CARD_QUOTA", "class_name": "CardQuota" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CardQuota"] }],
+  "ratelimits": [
+    { "name": "WRITE_LIMIT", "namespace_id": "2026122401", "simple": { "limit": 5, "period": 60 } },
+    { "name": "READ_LIMIT", "namespace_id": "2026122402", "simple": { "limit": 1000, "period": 60 } }
+  ],
+  "observability": { "enabled": false }
+}

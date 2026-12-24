@@ -1,3 +1,5 @@
+import { validatePhotos } from './photo-data.js?v=1.2.0';
+
 export const MAX_CARD_BYTES = 8192;
 export const MAX_HASH_CHARS = 8000;
 export const TEXT_LIMITS = Object.freeze({ recipient: 64, sender: 64, greeting: 280, memory: 240, thanks: 240, wish: 240 });
@@ -20,6 +22,8 @@ export function validateCard(value) {
   const music = value.music === undefined ? 0 : value.music;
   if (!Number.isInteger(music) || music < 0 || music > 2) throw Error('Choose one of the Christmas tunes, or no music.');
   Object.assign(card, { music, palette: value.palette, snow: value.snow, lights: value.lights, seed: value.seed });
+  const photos = validatePhotos(value.photos);
+  if (photos) card.photos = photos;
   return card;
 }
 
@@ -62,6 +66,7 @@ async function readBounded(stream, max) {
 
 export async function encodeCard(value, { compress = true } = {}) {
   const card = validateCard(value);
+  if (card.photos) throw Error('Use Share this card to save your photos and get a short link.');
   const raw = new TextEncoder().encode(JSON.stringify(compact(card)));
   if (raw.length > MAX_CARD_BYTES) throw Error('The card is too large.');
   let bytes = raw;

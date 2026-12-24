@@ -2,7 +2,7 @@
 title: How the Christmas card works
 ---
 
-A little Christmas is a card that travels in a link. Write a greeting, put three messages in the presents, and choose the snow, colours, lights, and optional music. The recipient opens the link to read your card. They choose **Play** if they want to hear the tune.
+A little Christmas is a card that opens from a short link. Write a greeting, put messages and optional photos in the presents, and choose the snow, colours, lights, and music. The recipient opens the link to read your card. They choose **Play** if they want to hear the tune.
 
 Choose **Make your own** to start a fresh card and clear the received link from the address bar. Choose **Edit this card** in the footer to keep and revise the open card. The [page chapter](page.md#start-your-own-card) shows both actions.
 
@@ -59,7 +59,8 @@ Start with [building and running the project](run.md). Then follow one card from
 | Scene shader | How do the tree, cabin, snow, and glass become pixels? | [The shader](shader.md) |
 | Browser drawing | How does the browser run the shader? | [The renderer](renderer.md) |
 | Card page | How do the editor and buttons change the card? | [The page](page.md) |
-| Share link | How can a link hold the whole card? | [URL sharing](sharing.md) |
+| Share link | What does each kind of link contain? | [URL sharing](sharing.md) |
+| Small photos | How do photos fit in presents, and where does a short link get its card? | [Photos and saving](photos.md) |
 | Music | Where do the MIDI notes come from, and how do they play? | [Music](music.md) |
 
 The [simpler scene](fallback.md) is a separate illustration for browsers where both 3D methods fail. The [picture chapter](pictures.md) covers the PNG download. The [build](build.md), [tests](tests.md), and [file map](reference.md) chapters explain the remaining files.

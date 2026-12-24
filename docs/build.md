@@ -251,6 +251,7 @@ css: assets/guide.css
 <!-- SNIPPET: tools/files.mjs -->
 ```javascript
 export const webFiles = [
+  'photo-data.js', 'photos.js', 'card-service.js',
   'index.html', 'app.js', 'blood.js', 'card-codec.js', 'renderer.js', 'simple-scene.js', 'picture.js',
   'webgl-renderer.js', 'scene-gl.json', 'music.js', 'music/jingle-bells.mid', 'music/silent-night.mid', 'style.css', 'icons.css', 'favicon.svg', 'app.wasm', 'scene.wgsl', 'scene.metal', 'shader.json', 'build.json',
   'preview.png', 'COPYING.txt', 'lab/index.html', 'lab/lab.js', 'lab/lab.css',
@@ -299,13 +300,13 @@ Runtime requests carry the release number, for example in `web/blood.js`:
 ```javascript
 export async function openBlood({ bytes, reduced = false } = {}) {
   if (!bytes) {
-    const response = await fetch(new URL('app.wasm?v=1.1.1', import.meta.url));
+    const response = await fetch(new URL('app.wasm?v=1.2.0', import.meta.url));
     if (!response.ok) throw Error('The card could not load. Please try again.');
     bytes = await response.arrayBuffer();
 ```
 <!-- END SNIPPET: web/blood.js -->
 
-The current query is `?v=1.1.1` on browser code, styles, Wasm, shaders, and MIDI. Different release URLs help prevent a cached old Wasm module from loading beside newer code. Update that value together in entry pages, imports, and asset requests.
+The current query is `?v=1.2.0` on browser code, styles, Wasm, shaders, and MIDI. Different release URLs help prevent a cached old Wasm module from loading beside newer code. Update that value together in entry pages, imports, and asset requests.
 
 ## Serve and check the local files
 
@@ -436,7 +437,7 @@ The deployment job depends on the verification job:
 ```
 <!-- END SNIPPET: .github/workflows/pages.yml -->
 
-Enable GitHub Pages with **GitHub Actions** as the publishing source in repository settings. A successful deployment serves the app and guide as static files, without an app server or database.
+Enable GitHub Pages with **GitHub Actions** as the publishing source in repository settings. A successful deployment serves the app and guide as static files. The separate Cloudflare Worker and its storage save cards for short links. GitHub Pages does not deploy that service; the [photo chapter](photos.md#run-and-deploy-your-own-service) gives its commands.
 
 [Read the workflow and recent runs](https://github.com/rahuldave/christmas2026/actions). The verification report describes the checks for a particular build. The [testing chapter](tests.md) explains their limits.
 
@@ -691,6 +692,7 @@ project:
     - fallback.md
     - page.md
     - sharing.md
+    - photos.md
     - music.md
     - pictures.md
     - build.md
@@ -727,6 +729,7 @@ website:
       - fallback.md
       - page.md
       - sharing.md
+      - photos.md
       - music.md
       - pictures.md
       - build.md
@@ -762,11 +765,14 @@ pre { max-height: 700px; overflow: auto; }code { font-variant-ligatures: none; }
 <!-- SOURCE: tools/files.mjs -->
 ```javascript
 export const webFiles = [
+  'photo-data.js', 'photos.js', 'card-service.js',
   'index.html', 'app.js', 'blood.js', 'card-codec.js', 'renderer.js', 'simple-scene.js', 'picture.js',
   'webgl-renderer.js', 'scene-gl.json', 'music.js', 'music/jingle-bells.mid', 'music/silent-night.mid', 'style.css', 'icons.css', 'favicon.svg', 'app.wasm', 'scene.wgsl', 'scene.metal', 'shader.json', 'build.json',
   'preview.png', 'COPYING.txt', 'lab/index.html', 'lab/lab.js', 'lab/lab.css',
 ];
 export const sourceFiles = [
+  'web/photo-data.js', 'web/photos.js', 'web/card-service.js', 'worker/index.js', 'worker/wrangler.jsonc',
+  'tests/photos.test.mjs', 'tests/worker.test.mjs', 'tools/test-photos.mjs', 'tools/worker-runtime.mjs',
   'package.blood', 'package.lock', 'blood-version', 'model.blood', 'browser.blood', 'main.blood', 'model_tests.blood',
   'scene.wgsl', 'generated/scene.blood', 'package.json',
   'web/index.html', 'web/app.js', 'web/blood.js', 'web/card-codec.js', 'web/renderer.js',

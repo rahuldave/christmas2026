@@ -8,7 +8,7 @@ Build and run the app with the [setup commands](run.md). In this chapter, try **
 
 ## Keep the card separate from the moving scene
 
-A `struct` groups named values. Here, `Card` groups the values saved in the link:
+A `struct` groups named values. Here, Blood's `Card` groups the words and scene choices saved with a card:
 
 <!-- SNIPPET: model.blood -->
 ```blood
@@ -33,7 +33,9 @@ pub struct Card {
 
 The first six fields are the words on the card and inside its presents. `palette` chooses one of three colour themes. `snow` sets the amount, and `lights` switches the lights on or off. `seed` makes the snow pattern repeat for the same card.
 
-`music` defaults to zero, meaning silence. Values 1 and 2 select **Jingle Bells** and **Silent Night**. The choice travels in the link, but whether it is playing belongs to the browser. Every recipient starts with music stopped.
+Photo data stays beside this structure in the JavaScript wrapper. It does not enter the compiled Blood model or its shader buffers. The [photo chapter](photos.md#keep-photos-beside-the-blood-model) shows how the wrapper separates and rejoins those parts.
+
+`music` defaults to zero, meaning silence. Values 1 and 2 select **Jingle Bells** and **Silent Night**. A saved card keeps the choice, but whether it is playing belongs to the browser. Every recipient starts with music stopped.
 
 `@derive(std.Json)` asks Blood to make a JSON reader and writer for this structure. JSON is a text format for named values. Rust readers may know a similar use of Serde's derive attributes. Here the support comes from Blood's standard library.
 

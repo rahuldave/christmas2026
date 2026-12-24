@@ -107,7 +107,7 @@ export function createMusicPlayer(onChange = () => {}) {
       try {
         let midi = cache.get(id);
         if (!midi) {
-          const response = await fetch(new URL(tune.file + '?v=1.1.1', import.meta.url));
+          const response = await fetch(new URL(tune.file + '?v=1.2.0', import.meta.url));
           if (!response.ok) throw Error('The Christmas tune could not load.');
           midi = readMidi(await response.arrayBuffer()); cache.set(id, midi);
         }

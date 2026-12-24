@@ -6,7 +6,7 @@ The editor offers **No music**, **Jingle Bells**, and **Silent Night**. A saved 
 
 The downloads are MIDI files. MIDI stores which notes to play and when, rather than a recording. The browser reads those files and plays a quiet music-box sound.
 
-Use the [local app](run.md), choose **Make your own**, select a tune, preview it, and save the card. Open its share link in a fresh tab and check that the tune waits for Play.
+Use the [local app](run.md), choose **Make your own**, select a tune, preview it, and choose **Share this card**. Open its share link in a fresh tab and check that the tune waits for Play.
 
 ## Identify the scores
 
@@ -79,7 +79,7 @@ export const TUNES = Object.freeze([
 ```
 <!-- END SNIPPET: web/music.js -->
 
-The [URL writer](sharing.md#encode-the-values) adds music as an optional eleventh value. Old ten-value links stay silent. The link contains the selection only, not the file bytes or whether the sender was playing it.
+The [URL writer](sharing.md#encode-the-values) adds music as an optional eleventh value in the older link format. Old ten-value links stay silent. New short links retrieve the choice as part of the saved card. Neither format stores the MIDI file bytes or whether the sender was playing it.
 
 Starting a fresh card stops playback and returns the choice to **No music**.
 
@@ -244,7 +244,7 @@ Once the file arrives, it schedules the notes and sets an automatic stop:
 ```javascript
         let midi = cache.get(id);
         if (!midi) {
-          const response = await fetch(new URL(tune.file + '?v=1.1.1', import.meta.url));
+          const response = await fetch(new URL(tune.file + '?v=1.2.0', import.meta.url));
           if (!response.ok) throw Error('The Christmas tune could not load.');
           midi = readMidi(await response.arrayBuffer()); cache.set(id, midi);
         }
@@ -598,7 +598,7 @@ export function createMusicPlayer(onChange = () => {}) {
       try {
         let midi = cache.get(id);
         if (!midi) {
-          const response = await fetch(new URL(tune.file + '?v=1.1.1', import.meta.url));
+          const response = await fetch(new URL(tune.file + '?v=1.2.0', import.meta.url));
           if (!response.ok) throw Error('The Christmas tune could not load.');
           midi = readMidi(await response.arrayBuffer()); cache.set(id, midi);
         }

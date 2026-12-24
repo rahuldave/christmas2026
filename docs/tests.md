@@ -192,6 +192,63 @@ Old links must remain readable and silent:
 
 Other checks keep HTML-shaped messages as text, preserve the first sent link after later edits, and retain the selected tune in new links.
 
+## Test photos and saved cards
+
+`tests/photos.test.mjs` checks the 128 by 128 photo format. This test packs known shades and reads them back:
+
+<!-- SNIPPET: tests/photos.test.mjs -->
+```javascript
+  assert.equal(PHOTO_BYTES, 4096);
+  assert.equal(photo.data.length, 5462);
+  assert.deepEqual(unpackPhoto(photo.data), levels);
+```
+<!-- END SNIPPET: tests/photos.test.mjs -->
+
+The bytes and text lengths must match the format exactly. Other cases reject damaged data, unsupported shapes, and the wrong number of photo slots. A slot is one place in the three-item photo array; `null` means that present has no photo.
+
+The wrapper test loads the compiled Wasm, saves words with photos, and checks the joined card. Reset must clear the photos and restore Blood's defaults. The older URL writer must reject a photo card instead of silently omitting its images.
+
+`tests/worker.test.mjs` uses the Worker code with local R2 storage and the SQLite counter. It saves and retrieves a complete card, checks that a later edit gets another ID, and rejects invalid requests before they create files. One test asks for 110 reservations together:
+
+<!-- SNIPPET: tests/worker.test.mjs -->
+```javascript
+      const responses = await Promise.all(Array.from({ length: 110 }, () => counter.fetch('https://quota/reserve', { method: 'POST' })));
+      assert.equal(responses.filter(r => r.status === 204).length, 100);
+      assert.equal(responses.filter(r => r.status === 429).length, 10);
+```
+<!-- END SNIPPET: tests/worker.test.mjs -->
+
+Status 204 means the counter accepted a reservation. Status 429 means it refused one. The test requires 100 accepted requests and ten refusals. Simultaneous requests cannot each assume a slot remains. The check exercises the shared daily counter rather than only the page's button state.
+
+`tools/worker-runtime.mjs` combines the Worker modules with esbuild and starts them in Miniflare, the local Worker runtime. It supplies the R2 bucket, SQLite counter, and request limits. The tests close that runtime when they finish.
+
+`tools/test-photos.mjs` operates the sender and recipient pages in Chromium, Firefox, and WebKit. Its photo is a generated test pattern, not a personal image. It checks that preview creates no stored card, then saves a short link and opens it in another page:
+
+<!-- SNIPPET: tools/test-photos.mjs -->
+```javascript
+      const received = await recipient.evaluate(() => window.christmasApp.snapshot());
+      assert.deepEqual(received.card, expected); assert.equal(received.opened, 0); assert.equal(received.music.playing, 0);
+      await recipient.locator('[data-gift="0"]').click();
+      await recipient.locator('#gift-photo canvas[data-photo-ready="true"]').waitFor();
+```
+<!-- END SNIPPET: tools/test-photos.mjs -->
+
+The recipient must get the complete card, with closed presents and music stopped. The suite also turns all photo shapes, removes a photo, resets to a fresh card, and reloads a saved card. If the saving service fails, the existing photos and address must remain intact and Share must become usable again.
+
+The timing checks hold an incoming card response while **Make your own** starts a fresh card. A separate check holds two save responses and releases the older one first:
+
+<!-- SNIPPET: tools/test-photos.mjs -->
+```javascript
+releaseOld(); await firstDone;
+assert.equal(await loading.locator('#share-card').isDisabled(), true);
+releaseNew(); await loading.locator('#share-dialog[open]').waitFor();
+```
+<!-- END SNIPPET: tools/test-photos.mjs -->
+
+Share must stay disabled while the newer save is pending. The old response must not restore a previous card, replace its address, or enable that button. These checks use controlled local responses instead of consuming public save slots.
+
+Run the local photo checks with `node --test tests/photos.test.mjs tests/worker.test.mjs` and `node tools/test-photos.mjs`. The local browser run covers all three engines. The public smoke run uses Chromium and WebKit to stay within the production save rate. Those tests check browser behaviour, not a physical phone.
+
 ## Test picture text layout
 
 `tests/picture.test.mjs` gives the wrapping function a simple width measurement so line breaks are predictable:
@@ -540,7 +597,7 @@ test('a changed value or an invented gap cannot silently leave a stale teaching 
 
 Other checks cover allowed paths, broken markers, empty snippets, common indentation, and preserved indentation within YAML. A whole-file listing can display the helper's source without being mistaken for another teaching excerpt.
 
-Verification then builds the guide and site, and runs both browser suites:
+Verification then builds the guide and site, and runs all three browser suites:
 
 <!-- SNIPPET: tools/verify.mjs -->
 ```javascript
@@ -566,6 +623,7 @@ writeFileSync(root + '/web/verification.json', JSON.stringify({
   compiler: build.compiler, wasm: build.wasm, blood: ['fresh native tests', 'check', 'lint', 'native preparation program', 'Wasm build'],
   javascript: 'node --test tests/*.test.mjs', browsers,
   compatibility: JSON.parse(readFileSync(root + '/build/compatibility-results.json')),
+  photos: JSON.parse(readFileSync(root + '/build/photo-results.json')),
 }, null, 2) + '\n');
 ```
 <!-- END SNIPPET: tools/verify.mjs -->
@@ -1999,6 +2057,309 @@ try {
 ```
 <!-- END SOURCE: tools/test-compatibility.mjs -->
 
+### tests/photos.test.mjs
+
+[Download tests/photos.test.mjs](source/tests/photos.test.mjs.txt).
+
+<!-- SOURCE: tests/photos.test.mjs -->
+```javascript
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { packPhoto, unpackPhoto, validatePhotos, PHOTO_BYTES } from '../web/photo-data.js';
+import { validateCard, encodeCard } from '../web/card-codec.js';
+import { openBlood } from '../web/blood.js';
+
+const levels = Uint8Array.from({ length: 128 * 128 }, (_, i) => i % 4);
+const photo = { data: packPhoto(levels), shape: 'relief' };
+
+test('128 by 128 photos use exactly two bits per pixel and round trip', () => {
+  assert.equal(PHOTO_BYTES, 4096);
+  assert.equal(photo.data.length, 5462);
+  assert.deepEqual(unpackPhoto(photo.data), levels);
+  assert.throws(() => packPhoto(new Uint8Array(128)), /128/);
+  assert.throws(() => packPhoto(new Uint8Array(16384).fill(4)), /shade/);
+});
+test('photo validation rejects partial, noncanonical, oversized, and unknown data', () => {
+  for (const data of ['', photo.data + 'A', photo.data.slice(1), photo.data.slice(0, -1) + 'B', photo.data.replace(/./, '!')]) {
+    assert.throws(() => validatePhotos([{ data, shape: 'relief' }, null, null]));
+  }
+  assert.throws(() => validatePhotos([photo]), /three/);
+  assert.throws(() => validatePhotos([{ ...photo, shape: 'script' }, null, null]), /shape/);
+  assert.equal(validatePhotos([null, null, null]), undefined);
+});
+test('Wasm keeps the words while its browser wrapper retains and resets photos', async () => {
+  const core = await openBlood({ bytes: readFileSync(new URL('../web/app.wasm', import.meta.url)) });
+  try {
+    const original = core.card;
+    const withPhoto = validateCard({ ...original, photos: [photo, null, { ...photo, shape: 'bubble' }] });
+    core.setCard(withPhoto);
+    assert.deepEqual(core.card, withPhoto);
+    core.card.photos[0].shape = 'swirl';
+    assert.equal(core.card.photos[0].shape, 'relief');
+    await assert.rejects(encodeCard(withPhoto), /short link/);
+    core.newCard();
+    assert.equal(core.card.photos, undefined);
+    assert.deepEqual(core.card, original);
+  } finally { core.close(); }
+});
+```
+<!-- END SOURCE: tests/photos.test.mjs -->
+
+### tests/worker.test.mjs
+
+[Download tests/worker.test.mjs](source/tests/worker.test.mjs.txt).
+
+<!-- SOURCE: tests/worker.test.mjs -->
+```javascript
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { workerRuntime } from '../tools/worker-runtime.mjs';
+import { packPhoto } from '../web/photo-data.js';
+import { openBlood } from '../web/blood.js';
+
+test('saved cards work through the actual Worker, R2, and SQLite quota runtime', async t => {
+  const worker = await workerRuntime();
+  const core = await openBlood({ bytes: readFileSync(new URL('../web/app.wasm', import.meta.url)) });
+  const card = { ...core.card, photos: [{ data: packPhoto(new Uint8Array(16384).fill(2)), shape: 'bubble' }, null, null] };
+  core.close();
+  const send = (value, headers = {}) => worker.dispatchFetch('https://card.test/cards', { method: 'POST',
+    headers: { Origin: 'https://rahuldave.com', 'Content-Type': 'application/json', ...headers }, body: typeof value === 'string' ? value : JSON.stringify(value) });
+  try {
+    await t.test('a short ID retrieves a complete immutable card; editing creates another ID', async () => {
+      const first = await send(card); assert.equal(first.status, 201);
+      const { id } = await first.json(); assert.match(id, /^[A-Za-z0-9_-]{22}$/);
+      assert.ok(('https://rahuldave.com/christmas2026/#c=' + id).length < 100);
+      const next = await send({ ...card, greeting: 'Another Christmas', originalFilename: 'must-not-be-saved.jpg' });
+      const nextID = (await next.json()).id; assert.notEqual(id, nextID);
+      const loaded = await worker.dispatchFetch('https://card.test/cards/' + id, { headers: { Origin: 'https://rahuldave.com' } });
+      assert.equal(loaded.headers.get('Access-Control-Allow-Origin'), 'https://rahuldave.com');
+      assert.equal(loaded.headers.get('Cache-Control'), 'no-store');
+      const record = await loaded.json(); assert.equal(record.version, 1); assert.deepEqual(record.card, card);
+      const bucket = await worker.getR2Bucket('CARDS');
+      assert.ok(!(await (await bucket.get('cards/' + nextID + '.json')).text()).includes('must-not-be-saved'));
+      assert.equal((await worker.dispatchFetch('https://card.test/cards/' + 'A'.repeat(22))).status, 404);
+      assert.equal((await worker.dispatchFetch('https://card.test/cards/../../')).status, 404);
+    });
+    await t.test('malformed, oversized, or foreign uploads never reach R2', async () => {
+      const before = (await (await worker.getR2Bucket('CARDS')).list()).objects.length;
+      assert.equal((await send(card, { Origin: 'https://other.test' })).status, 403);
+      assert.equal((await worker.dispatchFetch('https://card.test/cards', { method: 'POST', body: JSON.stringify(card) })).status, 403);
+      assert.equal((await send(card, { 'Content-Type': 'text/plain' })).status, 415);
+      assert.equal((await send('{broken')).status, 400);
+      assert.equal((await send(' '.repeat(32769))).status, 400);
+      assert.equal((await send({ ...card, photos: [{ data: 'too short', shape: 'bubble' }, null, null] })).status, 400);
+      assert.equal((await send({ ...card, greeting: 'x'.repeat(281) })).status, 400);
+      assert.equal((await (await worker.getR2Bucket('CARDS')).list()).objects.length, before);
+    });
+    await t.test('the shared counter permits only 100 concurrent reservations per day', async () => {
+      const namespace = await worker.getDurableObjectNamespace('CARD_QUOTA');
+      const counter = namespace.get(namespace.idFromName('concurrent-quota-test'));
+      const responses = await Promise.all(Array.from({ length: 110 }, () => counter.fetch('https://quota/reserve', { method: 'POST' })));
+      assert.equal(responses.filter(r => r.status === 204).length, 100);
+      assert.equal(responses.filter(r => r.status === 429).length, 10);
+    });
+  } finally { await worker.dispose(); }
+});
+```
+<!-- END SOURCE: tests/worker.test.mjs -->
+
+### tools/worker-runtime.mjs
+
+[Download tools/worker-runtime.mjs](source/tools/worker-runtime.mjs.txt).
+
+<!-- SOURCE: tools/worker-runtime.mjs -->
+```javascript
+import { build } from 'esbuild';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export async function workerRuntime(origin = 'https://rahuldave.com') {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const bundle = await build({ entryPoints: [resolve(root, 'worker/index.js')], bundle: true, write: false, format: 'esm', platform: 'browser', external: ['cloudflare:workers'] });
+  const worker = new Miniflare(convertV4MiniflareOptions({
+    modules: true, script: bundle.outputFiles[0].text, compatibilityDate: '2026-12-01',
+    bindings: { ALLOWED_ORIGINS: origin }, r2Buckets: ['CARDS'],
+    durableObjects: { CARD_QUOTA: { className: 'CardQuota', useSQLite: true } },
+    ratelimits: {
+      WRITE_LIMIT: { namespace_id: '2026122401', simple: { limit: 1000, period: 60 } },
+      READ_LIMIT: { namespace_id: '2026122402', simple: { limit: 1000, period: 60 } },
+    },
+  }));
+  try { await worker.ready; }
+  catch (error) { await worker.dispose(); throw error; }
+  return worker;
+}
+```
+<!-- END SOURCE: tools/worker-runtime.mjs -->
+
+### tools/test-photos.mjs
+
+[Download tools/test-photos.mjs](source/tools/test-photos.mjs.txt).
+
+<!-- SOURCE: tools/test-photos.mjs -->
+```javascript
+import assert from 'node:assert/strict';
+import { chromium, firefox, webkit } from 'playwright';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { startServer } from './server.mjs';
+import { workerRuntime } from './worker-runtime.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const publicSite = process.argv.includes('--public');
+const server = publicSite ? null : await startServer(resolve(root, 'web'));
+const url = publicSite ? 'https://rahuldave.com/christmas2026/' : server.url;
+const worker = publicSite ? null : await workerRuntime(new URL(url).origin);
+const results = [], savedIDs = [];
+try {
+  const engines = publicSite ? [['chromium', chromium], ['webkit', webkit]] : [['chromium', chromium], ['firefox', firefox], ['webkit', webkit]];
+  for (const [name, engine] of engines) {
+    const browser = await engine.launch({ headless: true });
+    try {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+      if (worker) await context.route('http://127.0.0.1:8787/**', async route => {
+        const req = route.request();
+        const response = await worker.dispatchFetch(req.url(), { method: req.method(), headers: req.headers(), body: req.postDataBuffer() || undefined });
+        await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer()) });
+      });
+      const page = await context.newPage(), errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.goto(url + '?view=simple');
+      await page.waitForSelector('body[data-ready="true"]');
+      const fixture = Buffer.from(await page.evaluate(() => {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 180;
+        const x = c.getContext('2d'); x.fillStyle = '#eee'; x.fillRect(0, 0, 256, 180);
+        x.fillStyle = '#444'; x.fillRect(34, 20, 170, 140); x.fillStyle = '#fff'; x.font = '54px serif'; x.fillText('2026', 50, 110);
+        return c.toDataURL('image/png').split(',')[1];
+      }), 'base64');
+      await page.locator('#edit-card').click();
+      await page.locator('[name=recipient]').fill('A photo friend');
+      await page.locator('[name=memory]').fill('Our tiny winter picture.');
+      await page.locator('[name=music]').selectOption('1');
+      for (let i = 0; i < 3; i++) {
+        const box = page.locator(`[data-photo-editor="${i}"]`);
+        await box.locator('input').setInputFiles({ name: 'winter.png', mimeType: 'image/png', buffer: fixture });
+        await box.locator('[data-photo-status]').filter({ hasText: '4 KiB' }).waitFor();
+        await box.locator('select').selectOption(['relief', 'bubble', 'swirl'][i]);
+      }
+      if (worker) assert.equal((await (await worker.getR2Bucket('CARDS')).list()).objects.length, results.length * 2);
+      await page.getByRole('button', { name: 'Preview my card' }).click();
+      await page.locator('#editor-dialog').waitFor({ state: 'hidden' });
+      assert.equal(new URL(page.url()).hash, '');
+      const expected = await page.evaluate(() => window.christmasApp.snapshot().card);
+      assert.equal(expected.photos.length, 3);
+      assert.equal(expected.photos[0].data.length, 5462);
+      for (let i = 0; i < 3; i++) {
+        await page.locator(`[data-gift="${i}"]`).click();
+        await page.locator('#gift-photo canvas[data-photo-ready="true"]').waitFor();
+        const before = await page.locator('#gift-photo canvas').evaluate(c => c.toDataURL());
+        await page.locator('#gift-photo select').selectOption(i === 2 ? 'relief' : 'swirl');
+        await page.locator('#gift-photo input').fill('80');
+        await page.waitForFunction(before => document.querySelector('#gift-photo canvas').toDataURL() !== before, before);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.getByRole('button', { name: 'Back to the globe' }).click();
+      }
+      await page.locator('#share-card').click();
+      await page.locator('#share-dialog[open]').waitFor();
+      const link = await page.locator('#share-url').inputValue();
+      assert.match(new URL(link).hash, /^#c=[A-Za-z0-9_-]{22}$/); assert.ok(link.length < 100);
+      savedIDs.push(new URL(link).hash.slice(3));
+      const recipient = await context.newPage();
+      await recipient.goto(link); await recipient.waitForSelector('body[data-ready="true"]');
+      const received = await recipient.evaluate(() => window.christmasApp.snapshot());
+      assert.deepEqual(received.card, expected); assert.equal(received.opened, 0); assert.equal(received.music.playing, 0);
+      await recipient.locator('[data-gift="0"]').click();
+      await recipient.locator('#gift-photo canvas[data-photo-ready="true"]').waitFor();
+      await recipient.getByRole('button', { name: 'Back to the globe' }).click();
+      await recipient.locator('#edit-card').click();
+      await recipient.locator('[data-photo-editor="0"] button').click();
+      await recipient.getByRole('button', { name: 'Preview my card' }).click();
+      await recipient.locator('#editor-dialog').waitFor({ state: 'hidden' });
+      await recipient.locator('#share-card').click(); await recipient.locator('#share-dialog[open]').waitFor();
+      const second = await recipient.locator('#share-url').inputValue(); assert.notEqual(second, link);
+      savedIDs.push(new URL(second).hash.slice(3));
+      await recipient.locator('[data-close="share-dialog"]').click();
+      await recipient.locator('#new-card').click();
+      const reset = await recipient.evaluate(() => window.christmasApp.snapshot());
+      assert.equal(reset.card.photos, undefined); assert.equal(reset.card.music, 0); assert.equal(reset.opened, 0);
+      assert.equal(new URL(recipient.url()).hash, ''); assert.equal(new URL(recipient.url()).search, '');
+      await page.locator('[data-close="share-dialog"]').click();
+      await page.reload(); await page.waitForSelector('body[data-ready="true"]');
+      assert.deepEqual(await page.evaluate(() => window.christmasApp.snapshot().card), expected);
+      await page.locator('[data-gift="0"]').click();
+      await page.locator('#gift-photo canvas[data-photo-ready="true"]').waitFor();
+      mkdirSync(resolve(root, 'build'), { recursive: true });
+      await page.locator('#gift-dialog').screenshot({ path: resolve(root, 'build/photo-' + name + '.png') });
+      await page.getByRole('button', { name: 'Back to the globe' }).click();
+      await page.route('**/cards', route => route.fulfill({ status: 503, headers: { 'Access-Control-Allow-Origin': new URL(url).origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ error: 'Saving is temporarily unavailable.' }) }));
+      await page.locator('#share-card').click();
+      await page.locator('#status').filter({ hasText: 'Saving is temporarily unavailable.' }).waitFor();
+      assert.equal(await page.locator('#share-dialog').evaluate(d => d.open), false);
+      assert.equal(await page.locator('#share-card').isEnabled(), true);
+      assert.deepEqual(await page.evaluate(() => window.christmasApp.snapshot().card), expected);
+      assert.equal(page.url(), link);
+      if (!publicSite) {
+        const loading = await context.newPage();
+        let releaseRead, beganRead;
+        const heldRead = new Promise(resolve => { releaseRead = resolve; });
+        const readStarted = new Promise(resolve => { beganRead = resolve; });
+        await loading.route('**/cards/' + 'Z'.repeat(22), async route => {
+          beganRead(); await heldRead;
+          await route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': new URL(url).origin }, body: JSON.stringify({ version: 1, card: expected }) }).catch(() => {});
+        });
+        try {
+          await loading.goto(url + '#c=' + 'Z'.repeat(22)); await readStarted;
+          await loading.locator('#new-card').click();
+          await loading.waitForSelector('body[data-ready="true"]'); await loading.locator('#editor-dialog[open]').waitFor();
+          assert.equal(new URL(loading.url()).hash, '');
+          assert.equal((await loading.evaluate(() => window.christmasApp.snapshot().card)).photos, undefined);
+          releaseRead();
+          await loading.getByRole('button', { name: 'Cancel', exact: true }).click();
+          let releaseOld, releaseNew, oldStarted, newStarted, oldDone;
+          const oldGate = new Promise(resolve => { releaseOld = resolve; }), newGate = new Promise(resolve => { releaseNew = resolve; });
+          const firstStarted = new Promise(resolve => { oldStarted = resolve; }), secondStarted = new Promise(resolve => { newStarted = resolve; });
+          const firstDone = new Promise(resolve => { oldDone = resolve; });
+          let calls = 0;
+          await loading.route('**/cards', async route => {
+            const first = ++calls === 1; (first ? oldStarted : newStarted)();
+            await (first ? oldGate : newGate);
+            await route.fulfill({ status: 201, headers: { 'Access-Control-Allow-Origin': new URL(url).origin }, body: JSON.stringify({ id: 'Y'.repeat(22) }) }).catch(() => {});
+            if (first) oldDone();
+          });
+          try {
+            await loading.locator('#share-card').click(); await firstStarted;
+            await loading.locator('#new-card').click(); await loading.locator('#editor-dialog[open]').waitFor();
+            assert.equal(await loading.locator('#share-card').isEnabled(), true);
+            await loading.getByRole('button', { name: 'Cancel', exact: true }).click();
+            await loading.locator('#share-card').click(); await secondStarted;
+            releaseOld(); await firstDone;
+            assert.equal(await loading.locator('#share-card').isDisabled(), true);
+            releaseNew(); await loading.locator('#share-dialog[open]').waitFor();
+            assert.equal(await loading.locator('#share-card').isEnabled(), true);
+          } finally { releaseOld(); releaseNew(); }
+        } finally { releaseRead(); await loading.close(); }
+      }
+      assert.equal(errors.length, 0, errors.join('\n'));
+      results.push({ engine: name, checks: ['local crop and packing', 'three photo shapes', 'keyboard rotation', 'phone layout',
+        'upload only on Share', 'short link', 'recipient restores photos and music choice', 'immutable sent card', 'remove photo', 'fresh-card reset', 'reload', 'service failure preserves photos and URL',
+        ...(publicSite ? [] : ['fresh card cancels an initial read', 'reset cancels a save', 'old save cannot unlock a newer save'])], linkCharacters: link.length });
+      await context.close();
+    } finally { await browser.close(); }
+  }
+} finally {
+  if (worker) await worker.dispose();
+  if (server) await server.close();
+  mkdirSync(resolve(root, 'build'), { recursive: true });
+  writeFileSync(resolve(root, publicSite ? 'build/photo-public-results.json' : 'build/photo-results.json'), JSON.stringify({ results, savedIDs: publicSite ? savedIDs : [] }, null, 2) + '\n');
+}
+console.log(JSON.stringify(results, null, 2));
+```
+<!-- END SOURCE: tools/test-photos.mjs -->
+
 ### tools/verify.mjs
 
 [Download tools/verify.mjs](source/tools/verify.mjs.txt).
@@ -2024,6 +2385,7 @@ run('npm', ['run', 'docs'], root);
 run('node', ['tools/site.mjs'], root);
 run('node', ['tools/test-compatibility.mjs'], root);
 run('node', ['tools/test-browser.mjs'], root);
+run('node', ['tools/test-photos.mjs'], root);
 const browsers = JSON.parse(readFileSync(root + '/build/browser-results.json'));
 const build = JSON.parse(readFileSync(root + '/web/build.json'));
 writeFileSync(root + '/web/verification.json', JSON.stringify({
@@ -2031,6 +2393,7 @@ writeFileSync(root + '/web/verification.json', JSON.stringify({
   compiler: build.compiler, wasm: build.wasm, blood: ['fresh native tests', 'check', 'lint', 'native preparation program', 'Wasm build'],
   javascript: 'node --test tests/*.test.mjs', browsers,
   compatibility: JSON.parse(readFileSync(root + '/build/compatibility-results.json')),
+  photos: JSON.parse(readFileSync(root + '/build/photo-results.json')),
 }, null, 2) + '\n');
 run('node', ['tools/site.mjs'], root);
 run('node', ['tools/check-links.mjs'], root);

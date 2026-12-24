@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-24T04:55:37.548Z",
+  "checkedAt": "2026-12-24T11:29:17.054Z",
   "platform": "darwin 24.2.0 arm64",
   "compiler": "blood 0.0.19 (#54f5e63e, store vintage #c0ae8ad1)",
   "wasm": {
@@ -60,6 +60,7 @@
       "Code guide page opens: model.html",
       "Code guide page opens: music.html",
       "Code guide page opens: page.html",
+      "Code guide page opens: photos.html",
       "Code guide page opens: pictures.html",
       "Code guide page opens: reference.html",
       "Code guide page opens: renderer.html",
@@ -324,5 +325,73 @@
     ],
     "target": "local site at /christmas2026/",
     "errors": []
+  },
+  "photos": {
+    "results": [
+      {
+        "engine": "chromium",
+        "checks": [
+          "local crop and packing",
+          "three photo shapes",
+          "keyboard rotation",
+          "phone layout",
+          "upload only on Share",
+          "short link",
+          "recipient restores photos and music choice",
+          "immutable sent card",
+          "remove photo",
+          "fresh-card reset",
+          "reload",
+          "service failure preserves photos and URL",
+          "fresh card cancels an initial read",
+          "reset cancels a save",
+          "old save cannot unlock a newer save"
+        ],
+        "linkCharacters": 62
+      },
+      {
+        "engine": "firefox",
+        "checks": [
+          "local crop and packing",
+          "three photo shapes",
+          "keyboard rotation",
+          "phone layout",
+          "upload only on Share",
+          "short link",
+          "recipient restores photos and music choice",
+          "immutable sent card",
+          "remove photo",
+          "fresh-card reset",
+          "reload",
+          "service failure preserves photos and URL",
+          "fresh card cancels an initial read",
+          "reset cancels a save",
+          "old save cannot unlock a newer save"
+        ],
+        "linkCharacters": 62
+      },
+      {
+        "engine": "webkit",
+        "checks": [
+          "local crop and packing",
+          "three photo shapes",
+          "keyboard rotation",
+          "phone layout",
+          "upload only on Share",
+          "short link",
+          "recipient restores photos and music choice",
+          "immutable sent card",
+          "remove photo",
+          "fresh-card reset",
+          "reload",
+          "service failure preserves photos and URL",
+          "fresh card cancels an initial read",
+          "reset cancels a save",
+          "old save cannot unlock a newer save"
+        ],
+        "linkCharacters": 62
+      }
+    ],
+    "savedIDs": []
   }
 }

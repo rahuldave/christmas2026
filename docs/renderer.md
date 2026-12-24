@@ -17,7 +17,7 @@ WebGPU first needs a graphics adapter and device. The adapter selects graphics h
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'low-power' });
       if (!adapter) throw Error('No graphics adapter');
       device = await adapter.requestDevice();
-      const response = await fetch(new URL('scene.wgsl?v=1.1.1', import.meta.url));
+      const response = await fetch(new URL('scene.wgsl?v=1.2.0', import.meta.url));
       if (!response.ok) throw Error('Shader missing');
       const code = await response.text();
       const shader = device.createShaderModule({ code });
@@ -231,7 +231,7 @@ A sender and recipient saw different artwork because one browser drew the 3D sha
 <!-- SNIPPET: web/webgl-renderer.js -->
 ```javascript
 export async function createWebGLRenderer(canvas, core, { dimensions, onLost }) {
-  const response = await fetch(new URL('scene-gl.json?v=1.1.1', import.meta.url));
+  const response = await fetch(new URL('scene-gl.json?v=1.2.0', import.meta.url));
   if (!response.ok) throw Error('The compatible 3D shader could not load.');
   const source = await response.json();
   const gl = canvas.getContext('webgl2', { alpha: false, depth: false, antialias: false,
@@ -370,7 +370,7 @@ The excerpts above come from these files. Each listing below is the whole file u
 <!-- SOURCE: web/webgl-renderer.js -->
 ```javascript
 export async function createWebGLRenderer(canvas, core, { dimensions, onLost }) {
-  const response = await fetch(new URL('scene-gl.json?v=1.1.1', import.meta.url));
+  const response = await fetch(new URL('scene-gl.json?v=1.2.0', import.meta.url));
   if (!response.ok) throw Error('The compatible 3D shader could not load.');
   const source = await response.json();
   const gl = canvas.getContext('webgl2', { alpha: false, depth: false, antialias: false,
@@ -449,8 +449,8 @@ export async function createWebGLRenderer(canvas, core, { dimensions, onLost }) 
 
 <!-- SOURCE: web/renderer.js -->
 ```javascript
-import { drawSimpleScene } from './simple-scene.js?v=1.1.1';
-import { createWebGLRenderer } from './webgl-renderer.js?v=1.1.1';
+import { drawSimpleScene } from './simple-scene.js?v=1.2.0';
+import { createWebGLRenderer } from './webgl-renderer.js?v=1.2.0';
 
 function dimensions(canvas) {
   const { width, height } = canvas.getBoundingClientRect();
@@ -469,7 +469,7 @@ export async function createRenderer(canvas, core, { simple = false, webgl = fal
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'low-power' });
       if (!adapter) throw Error('No graphics adapter');
       device = await adapter.requestDevice();
-      const response = await fetch(new URL('scene.wgsl?v=1.1.1', import.meta.url));
+      const response = await fetch(new URL('scene.wgsl?v=1.2.0', import.meta.url));
       if (!response.ok) throw Error('Shader missing');
       const code = await response.text();
       const shader = device.createShaderModule({ code });
@@ -591,7 +591,7 @@ export async function createRenderer(canvas, core, { simple = false, webgl = fal
 ```html
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#12232f"><title>Try the Christmas shader</title><link rel="icon" href="../favicon.svg"><link rel="stylesheet" href="lab.css?v=1.1.1"><script type="module" src="lab.js?v=1.1.1"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#12232f"><title>Try the Christmas shader</title><link rel="icon" href="../favicon.svg"><link rel="stylesheet" href="lab.css?v=1.2.0"><script type="module" src="lab.js?v=1.2.0"></script></head>
 <body>
   <canvas id="lab-scene" width="800" height="550" role="img" aria-label="The live Christmas snow globe shader"></canvas>
   <form id="lab-controls"><label>Turn the globe<input id="lab-yaw" type="range" min="-180" max="180" value="-9" step="1"></label><label>Snowfall<input id="lab-snow" type="range" min="0" max="100" value="55"></label><label class="check"><input id="lab-lights" type="checkbox" checked>Lights</label><button type="button" id="lab-motion">Pause snow</button></form>
@@ -606,8 +606,8 @@ export async function createRenderer(canvas, core, { simple = false, webgl = fal
 
 <!-- SOURCE: web/lab/lab.js -->
 ```javascript
-import { openBlood } from '../blood.js?v=1.1.1';
-import { createRenderer } from '../renderer.js?v=1.1.1';
+import { openBlood } from '../blood.js?v=1.2.0';
+import { createRenderer } from '../renderer.js?v=1.2.0';
 
 const $ = id => document.getElementById(id);
 let core, renderer, frame = 0, last = 0;

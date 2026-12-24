@@ -1,8 +1,10 @@
-import { openBlood } from './blood.js?v=1.1.1';
-import { createRenderer } from './renderer.js?v=1.1.1';
-import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.1.1';
-import { makePicture } from './picture.js?v=1.1.1';
-import { TUNES, createMusicPlayer } from './music.js?v=1.1.1';
+import { openBlood } from './blood.js?v=1.2.0';
+import { createRenderer } from './renderer.js?v=1.2.0';
+import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.2.0';
+import { makePicture } from './picture.js?v=1.2.0';
+import { TUNES, createMusicPlayer } from './music.js?v=1.2.0';
+import { readPhoto, paintPhoto, createPhotoView } from './photos.js?v=1.2.0';
+import { saveCard, loadCard } from './card-service.js?v=1.2.0';
 
 const $ = id => document.getElementById(id);
 const form = $('editor-form');
@@ -14,6 +16,10 @@ let core, renderer, raf = 0, lastPaint = 0, stopped = false, switching = null;
 let canvasEvents;
 let currentShare = '';
 let cardRequest = 0, editorRevision = 0;
+let incomingRead, activeShare, appReady = false, freshRequested = false;
+let draftPhotos = [null, null, null];
+const photoRevisions = [0, 0, 0], pendingPhotos = new Set();
+const photoView = createPhotoView($('gift-photo'));
 const music = createMusicPlayer(updateMusic);
 
 function listen(node, type, fn, options = {}) {
@@ -25,6 +31,11 @@ function report(message, error = false) {
 }
 function showDialog(id, opener = document.activeElement) {
   if (!$(id).open) { dialogOpeners.set(id, opener); $(id).showModal(); }
+}
+function cancelCardWork() {
+  incomingRead?.abort(); incomingRead = null;
+  activeShare?.abort(); activeShare = null;
+  $('share-card').disabled = false;
 }
 function fillLetter(card) {
   $('recipient').textContent = card.recipient;
@@ -44,6 +55,9 @@ function updateCounts() {
 function fillForm() {
   editorRevision++;
   const card = core.card;
+  draftPhotos = card.photos?.map(photo => photo ? { ...photo } : null) || [null, null, null];
+  pendingPhotos.clear();
+  for (let i = 0; i < 3; i++) { photoRevisions[i]++; updatePhotoEditor(i); }
   for (const key of Object.keys(TEXT_LIMITS)) form.elements[key].value = card[key];
   form.elements.palette.value = String(card.palette);
   form.elements.snow.value = String(Math.round(card.snow * 100));
@@ -60,7 +74,19 @@ function formCard() {
   card.snow = Number(form.elements.snow.value) / 100;
   card.lights = form.elements.lights.checked;
   card.music = Number(form.elements.music.value);
+  if (pendingPhotos.size) throw Error('Please wait for your photo preview to finish.');
+  card.photos = draftPhotos;
   return validateCard(card);
+}
+function updatePhotoEditor(i) {
+  const box = form.querySelector(`[data-photo-editor="${i}"]`), photo = draftPhotos[i];
+  const canvas = box.querySelector('canvas'), select = box.querySelector('select');
+  canvas.hidden = !photo; select.disabled = !photo;
+  box.querySelector('button').disabled = !photo;
+  box.querySelector('input').value = '';
+  box.querySelector('[data-photo-status]').textContent = photo ? '128 × 128 pixels, four gray shades, 4 KiB.' : 'Optional. Your original stays on your device.';
+  select.value = photo?.shape || 'relief';
+  if (photo) paintPhoto(canvas, photo);
 }
 function updateMusic() {
   if (!core || stopped) return;
@@ -120,6 +146,7 @@ function openGift(i, opener = renderer?.canvas) {
   action(5 + i);
   $('gift-title').textContent = giftNames[i];
   $('gift-message').textContent = core.card[giftFields[i]] || 'A little love, just for you.';
+  photoView.setPhoto(core.card.photos?.[i] || null);
   showDialog('gift-dialog', opener);
 }
 function bindCanvas() {
@@ -192,13 +219,27 @@ function switchRenderer(simple = false) {
   })().finally(() => { switching = null; });
   return switching;
 }
-async function prepareURL(card) {
+async function prepareURL(card, hosted = false) {
   const request = ++cardRequest;
-  try { return { request, url: await shareURL(card) }; }
+  cancelCardWork();
+  const operation = hosted ? new AbortController() : null;
+  if (operation) { activeShare = operation; $('share-card').disabled = true; }
+  try {
+    if (hosted) {
+      try { return { request, url: await saveCard(card, { signal: operation.signal }), hosted: true }; }
+      catch (error) { if (!currentRequest({ request })) return null; if (card.photos) throw error; }
+    }
+    if (card.photos) {
+      const url = new URL(location.href); url.hash = ''; url.search = '';
+      return { request, url: url.href };
+    }
+    return { request, url: await shareURL(card), hosted: false };
+  }
   catch (error) {
     if (currentRequest({ request })) throw error;
     return null;
   }
+  finally { if (operation && activeShare === operation) { activeShare = null; $('share-card').disabled = false; } }
 }
 function currentRequest(pending) { return pending?.request === cardRequest && !stopped; }
 function displayCard(card) {
@@ -211,8 +252,10 @@ function displayCard(card) {
 }
 async function readCardURL() {
   const request = ++cardRequest, hash = location.hash;
+  cancelCardWork();
+  const reading = incomingRead = new AbortController();
   try {
-    const card = await decodeCard(hash);
+    const card = new URLSearchParams(hash.replace(/^#/, '')).has('c') ? await loadCard(hash, { signal: reading.signal }) : await decodeCard(hash);
     if (!currentRequest({ request }) || hash !== location.hash) return;
     displayCard(card);
     report(card ? 'Your Christmas card is open.' : 'A fresh Christmas card is open.');
@@ -221,10 +264,12 @@ async function readCardURL() {
     displayCard(null);
     report(`That card link could not be read. ${error.message} You can still make a new card.`, true);
   }
+  finally { if (incomingRead === reading) incomingRead = null; }
 }
 function makeYourOwn() {
   try {
     cardRequest++;
+    cancelCardWork();
     displayCard(null);
     const url = new URL(location.href);
     url.hash = ''; url.search = '';
@@ -250,10 +295,26 @@ async function start() {
   document.body.dataset.ready = 'true';
   requestPaint();
 
-  listen($('new-card'), 'click', makeYourOwn);
   listen($('edit-card'), 'click', () => { fillForm(); showDialog('editor-dialog', $('edit-card')); });
   listen(form, 'input', () => { editorRevision++; updateCounts(); });
   listen(form.elements.music, 'change', () => { music.stop(); updateMusic(); });
+  for (const box of form.querySelectorAll('[data-photo-editor]')) {
+    const i = Number(box.dataset.photoEditor);
+    listen(box.querySelector('input'), 'change', async event => {
+      const file = event.target.files?.[0]; if (!file) return;
+      const revision = ++photoRevisions[i]; editorRevision++; pendingPhotos.add(i);
+      box.querySelector('[data-photo-status]').textContent = 'Making the small photo...';
+      try {
+        const photo = await readPhoto(file);
+        if (revision !== photoRevisions[i] || !$('editor-dialog').open) return;
+        draftPhotos[i] = photo; editorRevision++; updatePhotoEditor(i); $('editor-error').textContent = '';
+      } catch (error) {
+        if (revision === photoRevisions[i]) { $('editor-error').textContent = error.message; updatePhotoEditor(i); }
+      } finally { if (revision === photoRevisions[i]) pendingPhotos.delete(i); }
+    });
+    listen(box.querySelector('select'), 'change', event => { if (draftPhotos[i]) { draftPhotos[i].shape = event.target.value; editorRevision++; } });
+    listen(box.querySelector('button'), 'click', () => { photoRevisions[i]++; pendingPhotos.delete(i); draftPhotos[i] = null; editorRevision++; updatePhotoEditor(i); });
+  }
   listen($('preview-music'), 'click', () => playMusic(Number(form.elements.music.value)));
   listen($('play-music'), 'click', () => playMusic(core.card.music));
   listen(form, 'submit', async event => {
@@ -267,15 +328,16 @@ async function start() {
         $('editor-error').textContent = 'Your draft changed. Preview again to save your latest words.';
         return;
       }
-      music.stop(); core.setCard(card); fillLetter(card); updateMusic();
+      music.stop(); core.setCard(card); currentShare = ''; $('share-url').value = ''; fillLetter(card); updateMusic();
       history.replaceState(null, '', pending.url);
       $('editor-dialog').close(); requestPaint();
-      report('Your card is ready. Share it with someone lovely.');
+      report(card.photos ? 'Your photo card is ready to preview. Press Share this card to save it and get a short link.' : 'Your card is ready. Share it with someone lovely.');
     } catch (error) { $('editor-error').textContent = error.message; }
   });
   for (const button of document.querySelectorAll('[data-close]')) listen(button, 'click', () => $(button.dataset.close).close());
   for (const dialog of document.querySelectorAll('dialog')) listen(dialog, 'close', () => {
-    if (dialog.id === 'editor-dialog') { music.stop(); updateMusic(); }
+    if (dialog.id === 'editor-dialog') { music.stop(); updateMusic(); for (let i = 0; i < 3; i++) photoRevisions[i]++; pendingPhotos.clear(); }
+    if (dialog.id === 'gift-dialog') photoView.setPhoto(null);
     const opener = dialogOpeners.get(dialog.id);
     if (opener?.isConnected) opener.focus({ preventScroll: true });
     dialogOpeners.delete(dialog.id);
@@ -287,15 +349,17 @@ async function start() {
   listen($('simple-view'), 'click', () => switchRenderer(true));
   listen($('share-card'), 'click', async () => {
     try {
-      const pending = await prepareURL(core.card);
+      report('Saving your card...');
+      const pending = await prepareURL(core.card, true);
       if (!currentRequest(pending)) return;
       history.replaceState(null, '', pending.url);
       currentShare = pending.url;
       $('share-url').value = currentShare;
-      $('share-result').textContent = '';
+      $('share-result').textContent = pending.hosted ? 'Saved. Your short link is ready.' : 'The card service is unavailable. This longer link contains your messages and still works.';
       $('copy-link').textContent = 'Copy the link ↗';
       $('send-card').hidden = typeof navigator.share !== 'function';
       showDialog('share-dialog', $('share-card'));
+      report(pending.hosted ? 'Your card is saved. Send the short link.' : 'Your card link is ready.');
     } catch (error) { report(error.message, true); }
   });
   listen($('copy-link'), 'click', async () => {
@@ -341,7 +405,8 @@ async function start() {
     music.stop(); cancelAnimationFrame(raf); raf = 0;
     if (!event.persisted) {
       cardRequest++;
-      stopped = true; events.abort(); canvasEvents?.abort(); renderer.destroy(); core.close(); music.close();
+      cancelCardWork();
+      stopped = true; events.abort(); canvasEvents?.abort(); renderer.destroy(); core.close(); music.close(); photoView.destroy();
     }
   });
   listen(window, 'pageshow', event => { if (event.persisted) requestPaint(); });
@@ -350,7 +415,17 @@ async function start() {
     snapshot: () => ({ ...core.snapshot(), card: core.card, renderer: renderer.kind, errors: [...renderer.validationErrors], diagnostics: [...renderer.diagnostics], music: music.snapshot(), memoryBytes: core.memoryBytes }),
     giftPoint: i => { const box = renderer.canvas.getBoundingClientRect(); return core.giftPoint(i, box.width, box.height); },
   });
+  appReady = true;
+  if (freshRequested) { freshRequested = false; makeYourOwn(); }
 }
+
+listen($('new-card'), 'click', () => {
+  if (appReady) { makeYourOwn(); return; }
+  freshRequested = true; cardRequest++; cancelCardWork();
+  const url = new URL(location.href); url.hash = ''; url.search = '';
+  history.replaceState(null, '', url);
+  report('Starting a fresh Christmas card...');
+});
 
 listen($('skip-card'), 'click', event => {
   event.preventDefault();

@@ -4,7 +4,7 @@ title: Save the scene and greeting as a PNG
 
 **Save a picture** downloads the current scene above a paper greeting. `web/picture.js` arranges the captured image, recipient, greeting, and signature on a new canvas, then writes a PNG image file. A canvas is an HTML drawing area.
 
-The picture does not contain the messages inside the presents or any music. To send the complete interactive card, use its share link too.
+The picture does not contain the messages or photos inside the presents, or any music. To send the complete interactive card, use its share link too.
 
 Run the [local site](run.md), turn the globe, and save a picture. Its scene should match the view you chose.
 

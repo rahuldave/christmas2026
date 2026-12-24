@@ -4,7 +4,7 @@ title: Build and run the card
 
 You can use the [published card](https://rahuldave.com/christmas2026/) without installing anything. To change the code, get the project and build it on your computer.
 
-The tools for this project are Blood 0.0.19, Node.js 22 or newer, LLVM Clang 20 or newer, `wasm-ld`, and `uv`. Clang must include its `wasm32` target for WebAssembly, or Wasm. Wasm is compiled code that a browser can run.
+The tools for this project are Blood 0.0.19, Node.js 22.19.0 or newer, LLVM Clang 20 or newer, `wasm-ld`, and `uv`. Clang must include its `wasm32` target for WebAssembly, or Wasm. Wasm is compiled code that a browser can run.
 
 Blood's general native requirement is Clang 16 or newer. This project requires Clang 20 or newer for its Wasm build. The build checks that requirement. An older Clang may reject the compiler's Wasm output.
 
@@ -48,7 +48,7 @@ The target list must include `wasm32`. `wasm-ld` joins the compiled parts into t
 
 Use a supported Blood host, such as an x86-64 Ubuntu 24.04 computer with the required CPU instructions. Blood also has an arm64 release. Check the [Blood installation notes](https://github.com/anomalyco/blood/tree/v0.0.19#installation) for your host.
 
-Install Node.js 22 or newer from the [Node.js download page](https://nodejs.org/en/download). Choose Linux and your machine's architecture. Follow the [uv installation instructions](https://docs.astral.sh/uv/getting-started/installation/), then install LLVM 20:
+Install Node.js 22.19.0 or newer from the [Node.js download page](https://nodejs.org/en/download). Choose Linux and your machine's architecture. Follow the [uv installation instructions](https://docs.astral.sh/uv/getting-started/installation/), then install LLVM 20:
 
 ```sh
 curl -fsSL https://apt.llvm.org/llvm.sh -o /tmp/install-llvm.sh
@@ -91,6 +91,8 @@ node tools/serve.mjs
 ```
 
 Open [the card](http://127.0.0.1:4173/christmas2026/) or [the guide](http://127.0.0.1:4173/christmas2026/learn/). The server runs until you press Control+C in that terminal.
+
+Local photo sharing also needs the Worker. Follow the [photo service commands](photos.md#run-and-deploy-your-own-service) in a second terminal. Photo preview stays local, but **Share this card** must reach that service to save photos and return a short link.
 
 Open `http://127.0.0.1:4173/christmas2026/?view=webgl` to try WebGL 2 directly. Use `?view=simple` for the flat illustration. Put these options before `#` in a shared card URL so the card values stay intact.
 

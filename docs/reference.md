@@ -14,12 +14,17 @@ Every code chapter shows short excerpts beside its explanations. Complete source
 | `browser.blood` | Makes selected Blood functions callable from the browser | [Wasm connection](wasm.md) |
 | `main.blood` | Prepares shaders and a CPU reference picture | [Shader](shader.md) |
 | `scene.wgsl` | Calculates the 3D scene's pixel colours | [Shader](shader.md) |
-| `web/blood.js` | Loads Wasm and copies values to and from it | [Wasm connection](wasm.md) |
+| `web/blood.js` | Loads Wasm, copies values, and keeps photos outside Blood | [Wasm connection](wasm.md) |
 | `web/renderer.js` | Chooses drawing methods and runs WebGPU | [Renderer](renderer.md) |
 | `web/webgl-renderer.js` | Runs the same 3D scene through WebGL 2 | [Compatible 3D](renderer.md#keep-the-3d-scene-in-webgl-2) |
 | `web/simple-scene.js` | Draws the separate flat illustration | [Simpler scene](fallback.md) |
 | `web/app.js` | Connects the editor, messages, and buttons | [Page](page.md) |
 | `web/card-codec.js` | Checks values and writes or reads a card link | [Sharing](sharing.md) |
+| `web/photo-data.js` | Packs, reads, and validates the small photos | [Photo data](photos.md#make-the-small-copy) |
+| `web/photos.js` | Crops photos, makes previews, and draws their shapes | [Photo views](photos.md#turn-the-photo-into-a-shape) |
+| `web/card-service.js` | Saves and loads complete cards through the service | [Short links](photos.md#save-the-card-under-a-short-id) |
+| `worker/index.js` | Stores cards and enforces shared save limits | [Card service](photos.md#save-the-card-under-a-short-id) |
+| `worker/wrangler.jsonc` | Configures the service, storage, and request limits | [Service setup](photos.md#run-and-deploy-your-own-service) |
 | `web/picture.js` | Arranges the scene and greeting in a PNG | [Pictures](pictures.md) |
 | `web/music.js` | Reads MIDI files and plays them on request | [Music](music.md) |
 | `music/scores.json` | Records the notes and old printed sources | [Music sources](music.md#identify-the-scores) |
@@ -88,7 +93,10 @@ The lock file makes package selection repeatable. The file `blood-version` recor
     "test:browser": "node tools/test-browser.mjs",
     "docs": "uvx --from smalldocs==0.5.13 smalldocs render docs --strict",
     "site": "node tools/site.mjs",
-    "verify": "node tools/verify.mjs"
+    "verify": "node tools/verify.mjs",
+    "test:photos": "node tools/test-photos.mjs",
+    "worker:dev": "wrangler dev --config worker/wrangler.jsonc --port 8787 --var ALLOWED_ORIGINS:http://127.0.0.1:4173",
+    "worker:deploy": "wrangler deploy --config worker/wrangler.jsonc"
 ```
 <!-- END SNIPPET: package.json -->
 
@@ -98,14 +106,27 @@ The versions of the development tools are fixed too:
 
 <!-- SNIPPET: package.json -->
 ```json
-  "devDependencies": {
-    "naga-wasm": "31.1.0",
-    "playwright": "1.66.1"
-  }
+"devDependencies": {
+  "esbuild": "0.28.2",
+  "miniflare": "5.20261217.1",
+  "naga-wasm": "31.1.0",
+  "playwright": "1.66.1",
+  "wrangler": "4.177.0"
+},
 ```
 <!-- END SNIPPET: package.json -->
 
-Naga translates the shader during the build, and Playwright drives browser tests. Card recipients load neither tool. `package-lock.json` records npm's full dependency selection.
+Naga translates the shader during the build, and Playwright drives browser tests. Wrangler starts or deploys the Worker. esbuild combines the Worker modules for tests, and Miniflare supplies the local Worker runtime and storage. Card recipients load none of these npm tools. `package-lock.json` records npm's full dependency selection.
+
+The Worker development tools require Node.js 22.19.0 or newer. The package records that minimum:
+
+<!-- SNIPPET: package.json -->
+```json
+"engines": {
+  "node": ">=22.19.0"
+}
+```
+<!-- END SNIPPET: package.json -->
 
 ## Tools and tests
 
@@ -122,9 +143,13 @@ Naga translates the shader during the build, and Playwright drives browser tests
 | `tools/verify.mjs` | Run all checks and save the report | [Tests](tests.md) |
 | `tools/test-browser.mjs` | Test the page, input, sharing, and pictures | [Tests](tests.md) |
 | `tools/test-compatibility.mjs` | Compare 3D pictures and test music in three engines | [Compatibility tests](tests.md#compare-the-3d-paths-and-test-music) |
+| `tools/test-photos.mjs` | Check photo preview, saving, recipients, reset, and failures | [Photo tests](tests.md#test-photos-and-saved-cards) |
+| `tools/worker-runtime.mjs` | Run a local Worker with storage for tests | [Service tests](tests.md#test-photos-and-saved-cards) |
 | `model_tests.blood` | Test Blood behaviour and boundary values | [Tests](tests.md) |
 | `tests/wasm.test.mjs` | Execute the compiled module | [Tests](tests.md) |
 | `tests/card-codec.test.mjs` | Check link formats and text validation | [Tests](tests.md) |
+| `tests/photos.test.mjs` | Check packed photos and the browser wrapper around Wasm | [Photo tests](tests.md#test-photos-and-saved-cards) |
+| `tests/worker.test.mjs` | Check stored cards, refused requests, and concurrent saves | [Service tests](tests.md#test-photos-and-saved-cards) |
 | `tests/picture.test.mjs` | Check line breaks and combined characters | [Tests](tests.md) |
 | `tests/music.test.mjs` | Check MIDI notes, timing, and damaged input | [Tests](tests.md) |
 | `tests/snippets.test.mjs` | Check that stale teaching excerpts fail | [Guide tests](tests.md#check-the-guide-and-publishing-inputs) |
@@ -233,7 +258,7 @@ Lock {
 ```json
 {
   "name": "christmas2026",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -242,11 +267,20 @@ Lock {
     "test:browser": "node tools/test-browser.mjs",
     "docs": "uvx --from smalldocs==0.5.13 smalldocs render docs --strict",
     "site": "node tools/site.mjs",
-    "verify": "node tools/verify.mjs"
+    "verify": "node tools/verify.mjs",
+    "test:photos": "node tools/test-photos.mjs",
+    "worker:dev": "wrangler dev --config worker/wrangler.jsonc --port 8787 --var ALLOWED_ORIGINS:http://127.0.0.1:4173",
+    "worker:deploy": "wrangler deploy --config worker/wrangler.jsonc"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261217.1",
     "naga-wasm": "31.1.0",
-    "playwright": "1.66.1"
+    "playwright": "1.66.1",
+    "wrangler": "4.177.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   }
 }
 ```

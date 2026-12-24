@@ -1,6 +1,6 @@
 {
   "name": "christmas2026",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,10 +9,19 @@
     "test:browser": "node tools/test-browser.mjs",
     "docs": "uvx --from smalldocs==0.5.13 smalldocs render docs --strict",
     "site": "node tools/site.mjs",
-    "verify": "node tools/verify.mjs"
+    "verify": "node tools/verify.mjs",
+    "test:photos": "node tools/test-photos.mjs",
+    "worker:dev": "wrangler dev --config worker/wrangler.jsonc --port 8787 --var ALLOWED_ORIGINS:http://127.0.0.1:4173",
+    "worker:deploy": "wrangler deploy --config worker/wrangler.jsonc"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261217.1",
     "naga-wasm": "31.1.0",
-    "playwright": "1.66.1"
+    "playwright": "1.66.1",
+    "wrangler": "4.177.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   }
 }

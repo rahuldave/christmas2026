@@ -59,6 +59,7 @@ The JavaScript wrapper gives the page a small call:
     newCard() {
       live();
       if (!e.reset_card(handle, reduced ? 1 : 0)) throw Error('A new Blood scene could not start.');
+      photos = undefined;
     },
 ```
 <!-- END SNIPPET: web/blood.js -->
@@ -144,17 +145,19 @@ A buffer is an area reserved for bytes. The wrapper reserves its reusable buffer
 
 `blood_alloc` returns a byte position. The code records each allocation so it can free it later. There is space for JSON text, two 32-byte drawing buffers, a ten-number scene snapshot, and a two-number point.
 
-To update a card, the wrapper validates it, converts JSON to UTF-8 bytes, and copies them into Wasm memory:
+To update a card, the wrapper validates it and separates any photos. It converts the words and scene choices to UTF-8 JSON bytes and copies those into Wasm memory:
 
 <!-- SNIPPET: web/blood.js -->
 ```javascript
     setCard(value) {
       live();
       const card = validateCard(value);
-      const bytes = new TextEncoder().encode(JSON.stringify(card));
+      const { photos: nextPhotos, ...words } = card;
+      const bytes = new TextEncoder().encode(JSON.stringify(words));
       if (bytes.length > MAX_CARD_BYTES) throw Error('The card is too large.');
       new Uint8Array(e.memory.buffer, textPtr, bytes.length).set(bytes);
       if (e.set_card(handle, textPtr, bytes.length) !== 0) throw Error('Blood refused the card settings.');
+      photos = nextPhotos;
       return card;
     },
 ```
@@ -163,6 +166,8 @@ To update a card, the wrapper validates it, converts JSON to UTF-8 bytes, and co
 Blood's `data: [u8]` is one input, a view of bytes called a slice. The compiled Wasm export takes that slice as two inputs, its starting byte position and its number of bytes.
 
 `Uint8Array` views the bytes at the chosen position. Passing both `textPtr` and `bytes.length` tells Wasm where the text starts and how much to read. An error from Blood becomes a readable JavaScript error.
+
+The `words` object holds the values sent to Blood. `nextPhotos` stays in JavaScript after Blood accepts those values. The wrapper's `card` getter joins both parts for sharing or display. The wrapper keeps photo bytes outside Wasm and leaves the Blood model unchanged.
 
 Each frame, or drawing of the scene, fills two small buffers:
 
@@ -228,7 +233,7 @@ Closing the wrapper releases both the scene and its temporary byte areas:
 
 `closed` makes a second close harmless. The page calls this cleanup when it leaves permanently. The [page chapter](page.md) shows where that happens.
 
-Try changing the greeting in the editor. Saving writes the greeting into Blood and updates the address with its new link. The [Wasm tests](tests.md#execute-the-wasm-exports-in-node.js) call the compiled module directly to check that round trip.
+Try changing the greeting in the editor. **Preview my card** writes it into Blood. With photos, the draft stays in the page until **Share this card** saves it and updates the address with a short link. Without photos, preview can write the older self-contained link. The [Wasm tests](tests.md#execute-the-wasm-exports-in-node.js) call the compiled module directly to check the text round trip.
 
 ## Read the complete files
 
@@ -365,11 +370,11 @@ pub fn snow_point(handle: u64, i: u32, mut out: [f32]) -> bool {
 
 <!-- SOURCE: web/blood.js -->
 ```javascript
-import { validateCard, MAX_CARD_BYTES } from './card-codec.js?v=1.1.1';
+import { validateCard, MAX_CARD_BYTES } from './card-codec.js?v=1.2.0';
 
 export async function openBlood({ bytes, reduced = false } = {}) {
   if (!bytes) {
-    const response = await fetch(new URL('app.wasm?v=1.1.1', import.meta.url));
+    const response = await fetch(new URL('app.wasm?v=1.2.0', import.meta.url));
     if (!response.ok) throw Error('The card could not load. Please try again.');
     bytes = await response.arrayBuffer();
   }
@@ -380,6 +385,7 @@ export async function openBlood({ bytes, reduced = false } = {}) {
   const handle = e.open_card(reduced ? 1 : 0);
   if (!handle) throw Error('The Blood scene could not start.');
   let closed = false;
+  let photos;
   const allocations = [];
   function alloc(size) {
     const ptr = e.blood_alloc(size, 16) >>> 0;
@@ -400,20 +406,25 @@ export async function openBlood({ bytes, reduced = false } = {}) {
       live();
       const n = e.read_card(handle, textPtr, MAX_CARD_BYTES);
       if (!n || n > MAX_CARD_BYTES) throw Error('The card could not be read.');
-      return JSON.parse(new TextDecoder().decode(new Uint8Array(e.memory.buffer, textPtr, n)));
+      const card = JSON.parse(new TextDecoder().decode(new Uint8Array(e.memory.buffer, textPtr, n)));
+      if (photos) card.photos = photos.map(photo => photo ? { ...photo } : null);
+      return card;
     },
     setCard(value) {
       live();
       const card = validateCard(value);
-      const bytes = new TextEncoder().encode(JSON.stringify(card));
+      const { photos: nextPhotos, ...words } = card;
+      const bytes = new TextEncoder().encode(JSON.stringify(words));
       if (bytes.length > MAX_CARD_BYTES) throw Error('The card is too large.');
       new Uint8Array(e.memory.buffer, textPtr, bytes.length).set(bytes);
       if (e.set_card(handle, textPtr, bytes.length) !== 0) throw Error('Blood refused the card settings.');
+      photos = nextPhotos;
       return card;
     },
     newCard() {
       live();
       if (!e.reset_card(handle, reduced ? 1 : 0)) throw Error('A new Blood scene could not start.');
+      photos = undefined;
     },
     frame(now, width, height, dpr = 1) {
       live();

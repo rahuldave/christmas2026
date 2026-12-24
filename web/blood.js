@@ -1,8 +1,8 @@
-import { validateCard, MAX_CARD_BYTES } from './card-codec.js?v=1.1.1';
+import { validateCard, MAX_CARD_BYTES } from './card-codec.js?v=1.2.0';
 
 export async function openBlood({ bytes, reduced = false } = {}) {
   if (!bytes) {
-    const response = await fetch(new URL('app.wasm?v=1.1.1', import.meta.url));
+    const response = await fetch(new URL('app.wasm?v=1.2.0', import.meta.url));
     if (!response.ok) throw Error('The card could not load. Please try again.');
     bytes = await response.arrayBuffer();
   }
@@ -13,6 +13,7 @@ export async function openBlood({ bytes, reduced = false } = {}) {
   const handle = e.open_card(reduced ? 1 : 0);
   if (!handle) throw Error('The Blood scene could not start.');
   let closed = false;
+  let photos;
   const allocations = [];
   function alloc(size) {
     const ptr = e.blood_alloc(size, 16) >>> 0;
@@ -33,20 +34,25 @@ export async function openBlood({ bytes, reduced = false } = {}) {
       live();
       const n = e.read_card(handle, textPtr, MAX_CARD_BYTES);
       if (!n || n > MAX_CARD_BYTES) throw Error('The card could not be read.');
-      return JSON.parse(new TextDecoder().decode(new Uint8Array(e.memory.buffer, textPtr, n)));
+      const card = JSON.parse(new TextDecoder().decode(new Uint8Array(e.memory.buffer, textPtr, n)));
+      if (photos) card.photos = photos.map(photo => photo ? { ...photo } : null);
+      return card;
     },
     setCard(value) {
       live();
       const card = validateCard(value);
-      const bytes = new TextEncoder().encode(JSON.stringify(card));
+      const { photos: nextPhotos, ...words } = card;
+      const bytes = new TextEncoder().encode(JSON.stringify(words));
       if (bytes.length > MAX_CARD_BYTES) throw Error('The card is too large.');
       new Uint8Array(e.memory.buffer, textPtr, bytes.length).set(bytes);
       if (e.set_card(handle, textPtr, bytes.length) !== 0) throw Error('Blood refused the card settings.');
+      photos = nextPhotos;
       return card;
     },
     newCard() {
       live();
       if (!e.reset_card(handle, reduced ? 1 : 0)) throw Error('A new Blood scene could not start.');
+      photos = undefined;
     },
     frame(now, width, height, dpr = 1) {
       live();

@@ -1,9 +1,12 @@
 export const webFiles = [
+  'photo-data.js', 'photos.js', 'card-service.js',
   'index.html', 'app.js', 'blood.js', 'card-codec.js', 'renderer.js', 'simple-scene.js', 'picture.js',
   'webgl-renderer.js', 'scene-gl.json', 'music.js', 'music/jingle-bells.mid', 'music/silent-night.mid', 'style.css', 'icons.css', 'favicon.svg', 'app.wasm', 'scene.wgsl', 'scene.metal', 'shader.json', 'build.json',
   'preview.png', 'COPYING.txt', 'lab/index.html', 'lab/lab.js', 'lab/lab.css',
 ];
 export const sourceFiles = [
+  'web/photo-data.js', 'web/photos.js', 'web/card-service.js', 'worker/index.js', 'worker/wrangler.jsonc',
+  'tests/photos.test.mjs', 'tests/worker.test.mjs', 'tools/test-photos.mjs', 'tools/worker-runtime.mjs',
   'package.blood', 'package.lock', 'blood-version', 'model.blood', 'browser.blood', 'main.blood', 'model_tests.blood',
   'scene.wgsl', 'generated/scene.blood', 'package.json',
   'web/index.html', 'web/app.js', 'web/blood.js', 'web/card-codec.js', 'web/renderer.js',

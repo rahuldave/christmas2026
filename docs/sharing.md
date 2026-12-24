@@ -1,12 +1,14 @@
 ---
-title: Put a card in a link
+title: Share a card with a link
 ---
 
-The card stores its words and choices after `#` in the URL. That part is called the fragment. A browser does not send the fragment when it requests the page, so the app needs no database to remember a card.
+New shares send a card to a Cloudflare Worker, the small server program that saves it in R2, Cloudflare's file storage. The short link carries a random card ID after `#c=`. The [photo and short-link chapter](photos.md#save-the-card-under-a-short-id) follows that request and the private saved file.
 
-Anyone with the complete link can read its messages. Encoding and compression make the link shorter. They do not encrypt it. Browser history, a clipboard, or a messaging service may also keep copies.
+Anyone with the complete link can read its messages and photos. The app does not encrypt the card data, and the service operator can read saved cards. Browser history, a clipboard, or a messaging service may also keep copies.
 
-`web/card-codec.js` writes and reads this format. Use the [local app](run.md), make a card, copy its link, and open it in another tab to see the result.
+Older cards store their words and choices after `#card=` in the URL. That part is called the fragment. `web/card-codec.js` still reads those links and writes them when a card without photos cannot use the saving service. The rest of this chapter explains that format and the validation shared by both kinds of link.
+
+A browser does not send a fragment in its initial request for the page. For a short link, the app then sends the ID to the Worker to retrieve the saved card. For an older link, it reads the words directly from the fragment. Photos require the saving service and are not put into the older format.
 
 ## Validate the card
 
@@ -41,6 +43,8 @@ The number checks follow:
   const music = value.music === undefined ? 0 : value.music;
   if (!Number.isInteger(music) || music < 0 || music > 2) throw Error('Choose one of the Christmas tunes, or no music.');
   Object.assign(card, { music, palette: value.palette, snow: value.snow, lights: value.lights, seed: value.seed });
+  const photos = validatePhotos(value.photos);
+  if (photos) card.photos = photos;
   return card;
 ```
 <!-- END SNIPPET: web/card-codec.js -->
@@ -72,6 +76,7 @@ JSON is a text format for lists and named values. The list becomes JSON text, th
 ```javascript
 export async function encodeCard(value, { compress = true } = {}) {
   const card = validateCard(value);
+  if (card.photos) throw Error('Use Share this card to save your photos and get a short link.');
   const raw = new TextEncoder().encode(JSON.stringify(compact(card)));
   if (raw.length > MAX_CARD_BYTES) throw Error('The card is too large.');
   let bytes = raw;
@@ -191,7 +196,7 @@ It clears local query options such as `?view=simple` so the recipient gets the n
 
 **Make your own** clears the card from the current address and starts with defaults. It does not change a link already sent. To revise the open card, use **Edit this card** in the footer. The [page chapter](page.md#start-your-own-card) shows the code for those actions.
 
-A sent link contains a copy of the card at that moment. Editing the card makes a different link. It cannot change one already sent. Camera angles, pause, and opened presents stay local and are not sent.
+A sent link identifies a copy of the card at that moment. A short link names the saved file; the older format contains the words and choices itself. Editing the card makes a different link. It cannot change one already sent. Camera angles, pause, and opened presents stay local and are not sent.
 
 Try saving two different wishes. Open both copied links. Each should still show its own wish, while both recipients begin with unopened presents and music stopped.
 
@@ -205,6 +210,8 @@ The excerpts above come from these files. Each listing below is the whole file u
 
 <!-- SOURCE: web/card-codec.js -->
 ```javascript
+import { validatePhotos } from './photo-data.js?v=1.2.0';
+
 export const MAX_CARD_BYTES = 8192;
 export const MAX_HASH_CHARS = 8000;
 export const TEXT_LIMITS = Object.freeze({ recipient: 64, sender: 64, greeting: 280, memory: 240, thanks: 240, wish: 240 });
@@ -227,6 +234,8 @@ export function validateCard(value) {
   const music = value.music === undefined ? 0 : value.music;
   if (!Number.isInteger(music) || music < 0 || music > 2) throw Error('Choose one of the Christmas tunes, or no music.');
   Object.assign(card, { music, palette: value.palette, snow: value.snow, lights: value.lights, seed: value.seed });
+  const photos = validatePhotos(value.photos);
+  if (photos) card.photos = photos;
   return card;
 }
 
@@ -269,6 +278,7 @@ async function readBounded(stream, max) {
 
 export async function encodeCard(value, { compress = true } = {}) {
   const card = validateCard(value);
+  if (card.photos) throw Error('Use Share this card to save your photos and get a short link.');
   const raw = new TextEncoder().encode(JSON.stringify(compact(card)));
   if (raw.length > MAX_CARD_BYTES) throw Error('The card is too large.');
   let bytes = raw;

@@ -1,6 +1,6 @@
 # A little Christmas
 
-A little Christmas is a snow globe card that you can send with a link. Turn the globe, shake the snow, and open three presents. Each present holds a personal message.
+A little Christmas is a snow globe card that you can send with a short link. Turn the globe, shake the snow, and open three presents. Each present holds a personal message and an optional 128 by 128 pixel photo in four gray shades.
 
 [Open the card](https://rahuldave.com/christmas2026/) or [read the code guide](https://rahuldave.com/christmas2026/learn/).
 
@@ -8,7 +8,7 @@ The app is written in the Blood programming language, using version 0.0.19. It c
 
 ## Build and run
 
-Install Blood 0.0.19, LLVM Clang 20 or newer with its `wasm32` target, `wasm-ld`, Node.js 22 or newer, and `uv`. The [setup page](docs/run.md) gives the commands for macOS and Linux.
+Install Blood 0.0.19, LLVM Clang 20 or newer with its `wasm32` target, `wasm-ld`, Node.js 22.19.0 or newer, and `uv`. The [setup page](docs/run.md) gives the commands for macOS and Linux.
 
 ```sh
 git clone https://github.com/rahuldave/christmas2026.git
@@ -41,18 +41,24 @@ The verification command runs Blood tests, checks and lint. It builds and execut
 ## Share a card
 
 1. Choose **Make your own**.
-2. Enter your messages and choose optional Christmas music.
+2. Enter your messages, add optional photos, and choose Christmas music if you want it.
 3. Choose **Preview my card**.
 4. Choose **Share this card**.
 5. Choose **Copy the link** in the share dialog.
 
 **Make your own** starts with default names, messages, and scene settings. It clears the current card link from the address bar before opening the editor. Cancelling leaves that fresh card open. To keep and revise the card already open, choose **Edit this card** in the footer.
 
-The app stores the text and scene choices after `#` in the URL. It has no database or account system.
+The browser makes a small copy of each photo in four gray shades. Preview does not upload it. The original photo stays on your device, and the small copy contains no camera information or original file name. A photo card stays in the current page until you share it, so reloading before then loses the draft.
+
+**Share this card** sends the complete card to a Cloudflare Worker, a small server program. It stores the card in a private bucket in R2, Cloudflare's file storage, and returns a short link.
+
+Open a present to tilt its photo, wrap it around a bubble, or turn it into a swirl. All shapes use the same small image. The [photo guide](docs/photos.md) explains the code, local server, storage limits, and deployment commands.
+
+Older links that contain the card's words still work. When the saving service is unavailable, cards without photos can use that longer link format. No recipient account is needed.
 
 Music is off by default. You can preview a short **Jingle Bells** or **Silent Night** excerpt while editing. The recipient chooses **Play** to listen; music never starts by itself. The [music guide](docs/music.md) identifies the old printed scores and explains the MIDI files.
 
-Anyone with the link can read the messages. The text is encoded and may be compressed. It is not encrypted. A link already sent keeps its original contents when you edit your own card.
+Anyone with the link can read the saved messages and photos. The app does not encrypt the card data. The service operator can also read saved cards. A link already sent keeps its original contents when you edit your own card.
 
 ## Read the code
 

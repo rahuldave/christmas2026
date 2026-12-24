@@ -58,7 +58,7 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "813bba011105b4222cf1a5214a3cac2f01765cfe80ad4be62baab4e23568e392"
+      "sha256": "a9a69e67ed87b8c04d7d436f1dd54b2e16d0c466127cd25b3c9ef7f4b3e94dde"
     }
   ],
   "exports": [

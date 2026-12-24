@@ -40,8 +40,10 @@ The reader checks that a result still belongs to the current address:
 ```javascript
 async function readCardURL() {
   const request = ++cardRequest, hash = location.hash;
+  cancelCardWork();
+  const reading = incomingRead = new AbortController();
   try {
-    const card = await decodeCard(hash);
+    const card = new URLSearchParams(hash.replace(/^#/, '')).has('c') ? await loadCard(hash, { signal: reading.signal }) : await decodeCard(hash);
     if (!currentRequest({ request }) || hash !== location.hash) return;
     displayCard(card);
     report(card ? 'Your Christmas card is open.' : 'A fresh Christmas card is open.');
@@ -50,17 +52,32 @@ async function readCardURL() {
     displayCard(null);
     report(`That card link could not be read. ${error.message} You can still make a new card.`, true);
   }
+  finally { if (incomingRead === reading) incomingRead = null; }
 }
 ```
 <!-- END SNIPPET: web/app.js -->
 
-`decodeCard` reads the fragment after `#`. Here, a request means an attempt to read, save, or share a card. Reading a compressed card can take time, so `cardRequest` gives each operation a new number. `currentRequest` accepts only the latest number while the page is active:
+The fragment is the part of the address after `#`. `loadCard` fetches a saved card when it contains `c`; `decodeCard` reads the older `card` format from the address itself. Here, a request means an attempt to read, save, or share a card. Either kind of reading can take time, so `cardRequest` gives each operation a new number. `currentRequest` accepts only the latest number while the page is active:
 
 <!-- SNIPPET: web/app.js -->
 ```javascript
 function currentRequest(pending) { return pending?.request === cardRequest && !stopped; }
 ```
 <!-- END SNIPPET: web/app.js -->
+
+`cancelCardWork` cancels the browser requests for obsolete reads and saves. Cancelling a request stops the browser waiting; it cannot delete a card the server has already saved. An `AbortController` is the browser object used to cancel a request:
+
+<!-- SNIPPET: web/app.js -->
+```javascript
+function cancelCardWork() {
+  incomingRead?.abort(); incomingRead = null;
+  activeShare?.abort(); activeShare = null;
+  $('share-card').disabled = false;
+}
+```
+<!-- END SNIPPET: web/app.js -->
+
+The request number still prevents an old result from changing the page after cancellation.
 
 After waiting, `readCardURL` checks both the number and the fragment. An older result is ignored if another card has started. An empty fragment displays the defaults. A damaged fragment also displays the defaults, with an error message.
 
@@ -111,13 +128,14 @@ function fillLetter(card) {
 ```
 <!-- END SNIPPET: web/index.html -->
 
-The click calls `makeYourOwn` in `web/app.js`:
+After startup, the click calls `makeYourOwn` in `web/app.js`:
 
 <!-- SNIPPET: web/app.js -->
 ```javascript
 function makeYourOwn() {
   try {
     cardRequest++;
+    cancelCardWork();
     displayCard(null);
     const url = new URL(location.href);
     url.hash = ''; url.search = '';
@@ -155,16 +173,38 @@ The URL keeps the website address and project path. Clearing `hash` removes the 
 
 The letter, controls, and editor are filled from the fresh card. Cancelling the editor leaves that default card and base URL in place. Reloading therefore opens a new card instead of restoring the received messages.
 
-**Edit this card** in the footer keeps the current values and URL while opening the editor. These two listeners show the difference:
+**Make your own** is connected before startup finishes. If the app is still loading, the listener clears the received address and remembers the request:
 
 <!-- SNIPPET: web/app.js -->
 ```javascript
-  listen($('new-card'), 'click', makeYourOwn);
-  listen($('edit-card'), 'click', () => { fillForm(); showDialog('editor-dialog', $('edit-card')); });
+listen($('new-card'), 'click', () => {
+  if (appReady) { makeYourOwn(); return; }
+  freshRequested = true; cardRequest++; cancelCardWork();
+  const url = new URL(location.href); url.hash = ''; url.search = '';
+  history.replaceState(null, '', url);
+  report('Starting a fresh Christmas card...');
+});
 ```
 <!-- END SNIPPET: web/app.js -->
 
-Try opening a received card, then choose **Make your own**. Its names and messages should return to the defaults, and the address should lose its `#card=...` part. The original link in your message still opens the original card.
+Once startup finishes, it opens the queued fresh-card editor:
+
+<!-- SNIPPET: web/app.js -->
+```javascript
+appReady = true;
+if (freshRequested) { freshRequested = false; makeYourOwn(); }
+```
+<!-- END SNIPPET: web/app.js -->
+
+**Edit this card** in the footer keeps the current values and URL while opening the editor:
+
+<!-- SNIPPET: web/app.js -->
+```javascript
+listen($('edit-card'), 'click', () => { fillForm(); showDialog('editor-dialog', $('edit-card')); });
+```
+<!-- END SNIPPET: web/app.js -->
+
+Try opening a received card, then choose **Make your own**. Its names and messages should return to the defaults, and the address should lose its card fragment (`#c=...` or `#card=...`). The original link in your message still opens the original card.
 
 ## Read and save the editor
 
@@ -175,6 +215,9 @@ The editor's fields have names matching the Blood card fields. `fillForm` copies
 function fillForm() {
   editorRevision++;
   const card = core.card;
+  draftPhotos = card.photos?.map(photo => photo ? { ...photo } : null) || [null, null, null];
+  pendingPhotos.clear();
+  for (let i = 0; i < 3; i++) { photoRevisions[i]++; updatePhotoEditor(i); }
   for (const key of Object.keys(TEXT_LIMITS)) form.elements[key].value = card[key];
   form.elements.palette.value = String(card.palette);
   form.elements.snow.value = String(Math.round(card.snow * 100));
@@ -210,7 +253,19 @@ function formCard() {
   card.snow = Number(form.elements.snow.value) / 100;
   card.lights = form.elements.lights.checked;
   card.music = Number(form.elements.music.value);
+  if (pendingPhotos.size) throw Error('Please wait for your photo preview to finish.');
+  card.photos = draftPhotos;
   return validateCard(card);
+}
+function updatePhotoEditor(i) {
+  const box = form.querySelector(`[data-photo-editor="${i}"]`), photo = draftPhotos[i];
+  const canvas = box.querySelector('canvas'), select = box.querySelector('select');
+  canvas.hidden = !photo; select.disabled = !photo;
+  box.querySelector('button').disabled = !photo;
+  box.querySelector('input').value = '';
+  box.querySelector('[data-photo-status]').textContent = photo ? '128 × 128 pixels, four gray shades, 4 KiB.' : 'Optional. Your original stays on your device.';
+  select.value = photo?.shape || 'relief';
+  if (photo) paintPhoto(canvas, photo);
 }
 ```
 <!-- END SNIPPET: web/app.js -->
@@ -232,10 +287,10 @@ A listener is a function that responds to an event, such as a click or form subm
         $('editor-error').textContent = 'Your draft changed. Preview again to save your latest words.';
         return;
       }
-      music.stop(); core.setCard(card); fillLetter(card); updateMusic();
+      music.stop(); core.setCard(card); currentShare = ''; $('share-url').value = ''; fillLetter(card); updateMusic();
       history.replaceState(null, '', pending.url);
       $('editor-dialog').close(); requestPaint();
-      report('Your card is ready. Share it with someone lovely.');
+      report(card.photos ? 'Your photo card is ready to preview. Press Share this card to save it and get a short link.' : 'Your card is ready. Share it with someone lovely.');
     } catch (error) { $('editor-error').textContent = error.message; }
   });
 ```
@@ -338,6 +393,7 @@ function openGift(i, opener = renderer?.canvas) {
   action(5 + i);
   $('gift-title').textContent = giftNames[i];
   $('gift-message').textContent = core.card[giftFields[i]] || 'A little love, just for you.';
+  photoView.setPhoto(core.card.photos?.[i] || null);
   showDialog('gift-dialog', opener);
 }
 ```
@@ -353,6 +409,10 @@ The dialog already exists in the HTML:
     <button type="button" class="close-button" data-close="gift-dialog" aria-label="Close the present">×</button>
     <div class="gift-decoration" aria-hidden="true">✧</div><p class="eyebrow">A LITTLE SOMETHING, JUST FOR YOU</p>
     <h2 id="gift-title">A memory</h2><p id="gift-message"></p>
+    <section id="gift-photo" class="gift-photo" hidden aria-label="Photo inside this present">
+      <canvas width="384" height="320" role="img" aria-label="The gift photo in a shape you can turn. Drag sideways, or use the Turn slider."></canvas>
+      <div class="photo-view-controls"><label>Shape<select aria-label="View photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><label>Turn<input type="range" min="-180" max="180" value="-14" aria-label="Turn the gift photo"></label></div>
+    </section>
     <button type="button" class="button button-paper" data-close="gift-dialog">Back to the globe</button>
   </dialog>
 ```
@@ -363,7 +423,8 @@ The dialog already exists in the HTML:
 <!-- SNIPPET: web/app.js -->
 ```javascript
   for (const dialog of document.querySelectorAll('dialog')) listen(dialog, 'close', () => {
-    if (dialog.id === 'editor-dialog') { music.stop(); updateMusic(); }
+    if (dialog.id === 'editor-dialog') { music.stop(); updateMusic(); for (let i = 0; i < 3; i++) photoRevisions[i]++; pendingPhotos.clear(); }
+    if (dialog.id === 'gift-dialog') photoView.setPhoto(null);
     const opener = dialogOpeners.get(dialog.id);
     if (opener?.isConnected) opener.focus({ preventScroll: true });
     dialogOpeners.delete(dialog.id);
@@ -418,41 +479,61 @@ Preparing a share link can take time. `prepareURL` returns the link with its req
 
 <!-- SNIPPET: web/app.js -->
 ```javascript
-async function prepareURL(card) {
+async function prepareURL(card, hosted = false) {
   const request = ++cardRequest;
-  try { return { request, url: await shareURL(card) }; }
+  cancelCardWork();
+  const operation = hosted ? new AbortController() : null;
+  if (operation) { activeShare = operation; $('share-card').disabled = true; }
+  try {
+    if (hosted) {
+      try { return { request, url: await saveCard(card, { signal: operation.signal }), hosted: true }; }
+      catch (error) { if (!currentRequest({ request })) return null; if (card.photos) throw error; }
+    }
+    if (card.photos) {
+      const url = new URL(location.href); url.hash = ''; url.search = '';
+      return { request, url: url.href };
+    }
+    return { request, url: await shareURL(card), hosted: false };
+  }
   catch (error) {
     if (currentRequest({ request })) throw error;
     return null;
   }
+  finally { if (operation && activeShare === operation) { activeShare = null; $('share-card').disabled = false; } }
 }
 function currentRequest(pending) { return pending?.request === cardRequest && !stopped; }
 ```
 <!-- END SNIPPET: web/app.js -->
 
-`currentRequest` compares the number with `cardRequest` and checks that the page is still active. An outdated error returns `null` instead of showing feedback for an old card.
+`currentRequest` compares the number with `cardRequest` and checks that the page is still active. An outdated error returns `null` instead of showing feedback for an old card. `prepareURL` disables Share during the active save. Its `finally` block enables the button only if `activeShare === operation`. An older request cannot unlock a newer save.
+
+**Share this card** calls `prepareURL` with its `hosted` option. It sends the complete card to the saving service and gets a short link. If saving fails, a card without photos can use the older URL format. A card with photos instead keeps its draft and shows the service error.
+
+Preview does not use `hosted`. A photo card stays in the page, and its address has no saved-card fragment. Reloading before sharing loses that draft. A preview without photos can write the older link directly.
 
 The share listener checks the result before changing the address or opening its dialog:
 
 <!-- SNIPPET: web/app.js -->
 ```javascript
-  listen($('share-card'), 'click', async () => {
-    try {
-      const pending = await prepareURL(core.card);
-      if (!currentRequest(pending)) return;
-      history.replaceState(null, '', pending.url);
-      currentShare = pending.url;
-      $('share-url').value = currentShare;
-      $('share-result').textContent = '';
-      $('copy-link').textContent = 'Copy the link ↗';
-      $('send-card').hidden = typeof navigator.share !== 'function';
-      showDialog('share-dialog', $('share-card'));
-    } catch (error) { report(error.message, true); }
-  });
+listen($('share-card'), 'click', async () => {
+  try {
+    report('Saving your card...');
+    const pending = await prepareURL(core.card, true);
+    if (!currentRequest(pending)) return;
+    history.replaceState(null, '', pending.url);
+    currentShare = pending.url;
+    $('share-url').value = currentShare;
+    $('share-result').textContent = pending.hosted ? 'Saved. Your short link is ready.' : 'The card service is unavailable. This longer link contains your messages and still works.';
+    $('copy-link').textContent = 'Copy the link ↗';
+    $('send-card').hidden = typeof navigator.share !== 'function';
+    showDialog('share-dialog', $('share-card'));
+    report(pending.hosted ? 'Your card is saved. Send the short link.' : 'Your card link is ready.');
+  } catch (error) { report(error.message, true); }
+});
 ```
 <!-- END SNIPPET: web/app.js -->
 
-Replacing the URL does not contact a server or change an earlier link. The [sharing chapter](sharing.md) explains the format and privacy limits.
+`history.replaceState` changes only the address shown in the browser. Saving makes a server request. Replacing the address makes no extra request and does not change an earlier saved card. The [sharing chapter](sharing.md) explains both formats and their privacy limits.
 
 **Share this card** opens a dialog only for the current card. Copy uses the browser clipboard:
 
@@ -518,6 +599,23 @@ The HTML offers a small fixed choice:
 <!-- SNIPPET: web/app.js -->
 ```javascript
   listen(form.elements.music, 'change', () => { music.stop(); updateMusic(); });
+  for (const box of form.querySelectorAll('[data-photo-editor]')) {
+    const i = Number(box.dataset.photoEditor);
+    listen(box.querySelector('input'), 'change', async event => {
+      const file = event.target.files?.[0]; if (!file) return;
+      const revision = ++photoRevisions[i]; editorRevision++; pendingPhotos.add(i);
+      box.querySelector('[data-photo-status]').textContent = 'Making the small photo...';
+      try {
+        const photo = await readPhoto(file);
+        if (revision !== photoRevisions[i] || !$('editor-dialog').open) return;
+        draftPhotos[i] = photo; editorRevision++; updatePhotoEditor(i); $('editor-error').textContent = '';
+      } catch (error) {
+        if (revision === photoRevisions[i]) { $('editor-error').textContent = error.message; updatePhotoEditor(i); }
+      } finally { if (revision === photoRevisions[i]) pendingPhotos.delete(i); }
+    });
+    listen(box.querySelector('select'), 'change', event => { if (draftPhotos[i]) { draftPhotos[i].shape = event.target.value; editorRevision++; } });
+    listen(box.querySelector('button'), 'click', () => { photoRevisions[i]++; pendingPhotos.delete(i); draftPhotos[i] = null; editorRevision++; updatePhotoEditor(i); });
+  }
   listen($('preview-music'), 'click', () => playMusic(Number(form.elements.music.value)));
   listen($('play-music'), 'click', () => playMusic(core.card.music));
 ```
@@ -682,14 +780,15 @@ When it leaves permanently, it makes pending request numbers out of date and rel
 
 <!-- SNIPPET: web/app.js -->
 ```javascript
-  listen(window, 'pagehide', event => {
-    music.stop(); cancelAnimationFrame(raf); raf = 0;
-    if (!event.persisted) {
-      cardRequest++;
-      stopped = true; events.abort(); canvasEvents?.abort(); renderer.destroy(); core.close(); music.close();
-    }
-  });
-  listen(window, 'pageshow', event => { if (event.persisted) requestPaint(); });
+listen(window, 'pagehide', event => {
+  music.stop(); cancelAnimationFrame(raf); raf = 0;
+  if (!event.persisted) {
+    cardRequest++;
+    cancelCardWork();
+    stopped = true; events.abort(); canvasEvents?.abort(); renderer.destroy(); core.close(); music.close(); photoView.destroy();
+  }
+});
+listen(window, 'pageshow', event => { if (event.persisted) requestPaint(); });
 ```
 <!-- END SNIPPET: web/app.js -->
 
@@ -705,11 +804,13 @@ The excerpts above come from these files. Each listing below is the whole file u
 
 <!-- SOURCE: web/app.js -->
 ```javascript
-import { openBlood } from './blood.js?v=1.1.1';
-import { createRenderer } from './renderer.js?v=1.1.1';
-import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.1.1';
-import { makePicture } from './picture.js?v=1.1.1';
-import { TUNES, createMusicPlayer } from './music.js?v=1.1.1';
+import { openBlood } from './blood.js?v=1.2.0';
+import { createRenderer } from './renderer.js?v=1.2.0';
+import { decodeCard, shareURL, TEXT_LIMITS, validateCard } from './card-codec.js?v=1.2.0';
+import { makePicture } from './picture.js?v=1.2.0';
+import { TUNES, createMusicPlayer } from './music.js?v=1.2.0';
+import { readPhoto, paintPhoto, createPhotoView } from './photos.js?v=1.2.0';
+import { saveCard, loadCard } from './card-service.js?v=1.2.0';
 
 const $ = id => document.getElementById(id);
 const form = $('editor-form');
@@ -721,6 +822,10 @@ let core, renderer, raf = 0, lastPaint = 0, stopped = false, switching = null;
 let canvasEvents;
 let currentShare = '';
 let cardRequest = 0, editorRevision = 0;
+let incomingRead, activeShare, appReady = false, freshRequested = false;
+let draftPhotos = [null, null, null];
+const photoRevisions = [0, 0, 0], pendingPhotos = new Set();
+const photoView = createPhotoView($('gift-photo'));
 const music = createMusicPlayer(updateMusic);
 
 function listen(node, type, fn, options = {}) {
@@ -732,6 +837,11 @@ function report(message, error = false) {
 }
 function showDialog(id, opener = document.activeElement) {
   if (!$(id).open) { dialogOpeners.set(id, opener); $(id).showModal(); }
+}
+function cancelCardWork() {
+  incomingRead?.abort(); incomingRead = null;
+  activeShare?.abort(); activeShare = null;
+  $('share-card').disabled = false;
 }
 function fillLetter(card) {
   $('recipient').textContent = card.recipient;
@@ -751,6 +861,9 @@ function updateCounts() {
 function fillForm() {
   editorRevision++;
   const card = core.card;
+  draftPhotos = card.photos?.map(photo => photo ? { ...photo } : null) || [null, null, null];
+  pendingPhotos.clear();
+  for (let i = 0; i < 3; i++) { photoRevisions[i]++; updatePhotoEditor(i); }
   for (const key of Object.keys(TEXT_LIMITS)) form.elements[key].value = card[key];
   form.elements.palette.value = String(card.palette);
   form.elements.snow.value = String(Math.round(card.snow * 100));
@@ -767,7 +880,19 @@ function formCard() {
   card.snow = Number(form.elements.snow.value) / 100;
   card.lights = form.elements.lights.checked;
   card.music = Number(form.elements.music.value);
+  if (pendingPhotos.size) throw Error('Please wait for your photo preview to finish.');
+  card.photos = draftPhotos;
   return validateCard(card);
+}
+function updatePhotoEditor(i) {
+  const box = form.querySelector(`[data-photo-editor="${i}"]`), photo = draftPhotos[i];
+  const canvas = box.querySelector('canvas'), select = box.querySelector('select');
+  canvas.hidden = !photo; select.disabled = !photo;
+  box.querySelector('button').disabled = !photo;
+  box.querySelector('input').value = '';
+  box.querySelector('[data-photo-status]').textContent = photo ? '128 × 128 pixels, four gray shades, 4 KiB.' : 'Optional. Your original stays on your device.';
+  select.value = photo?.shape || 'relief';
+  if (photo) paintPhoto(canvas, photo);
 }
 function updateMusic() {
   if (!core || stopped) return;
@@ -827,6 +952,7 @@ function openGift(i, opener = renderer?.canvas) {
   action(5 + i);
   $('gift-title').textContent = giftNames[i];
   $('gift-message').textContent = core.card[giftFields[i]] || 'A little love, just for you.';
+  photoView.setPhoto(core.card.photos?.[i] || null);
   showDialog('gift-dialog', opener);
 }
 function bindCanvas() {
@@ -899,13 +1025,27 @@ function switchRenderer(simple = false) {
   })().finally(() => { switching = null; });
   return switching;
 }
-async function prepareURL(card) {
+async function prepareURL(card, hosted = false) {
   const request = ++cardRequest;
-  try { return { request, url: await shareURL(card) }; }
+  cancelCardWork();
+  const operation = hosted ? new AbortController() : null;
+  if (operation) { activeShare = operation; $('share-card').disabled = true; }
+  try {
+    if (hosted) {
+      try { return { request, url: await saveCard(card, { signal: operation.signal }), hosted: true }; }
+      catch (error) { if (!currentRequest({ request })) return null; if (card.photos) throw error; }
+    }
+    if (card.photos) {
+      const url = new URL(location.href); url.hash = ''; url.search = '';
+      return { request, url: url.href };
+    }
+    return { request, url: await shareURL(card), hosted: false };
+  }
   catch (error) {
     if (currentRequest({ request })) throw error;
     return null;
   }
+  finally { if (operation && activeShare === operation) { activeShare = null; $('share-card').disabled = false; } }
 }
 function currentRequest(pending) { return pending?.request === cardRequest && !stopped; }
 function displayCard(card) {
@@ -918,8 +1058,10 @@ function displayCard(card) {
 }
 async function readCardURL() {
   const request = ++cardRequest, hash = location.hash;
+  cancelCardWork();
+  const reading = incomingRead = new AbortController();
   try {
-    const card = await decodeCard(hash);
+    const card = new URLSearchParams(hash.replace(/^#/, '')).has('c') ? await loadCard(hash, { signal: reading.signal }) : await decodeCard(hash);
     if (!currentRequest({ request }) || hash !== location.hash) return;
     displayCard(card);
     report(card ? 'Your Christmas card is open.' : 'A fresh Christmas card is open.');
@@ -928,10 +1070,12 @@ async function readCardURL() {
     displayCard(null);
     report(`That card link could not be read. ${error.message} You can still make a new card.`, true);
   }
+  finally { if (incomingRead === reading) incomingRead = null; }
 }
 function makeYourOwn() {
   try {
     cardRequest++;
+    cancelCardWork();
     displayCard(null);
     const url = new URL(location.href);
     url.hash = ''; url.search = '';
@@ -957,10 +1101,26 @@ async function start() {
   document.body.dataset.ready = 'true';
   requestPaint();
 
-  listen($('new-card'), 'click', makeYourOwn);
   listen($('edit-card'), 'click', () => { fillForm(); showDialog('editor-dialog', $('edit-card')); });
   listen(form, 'input', () => { editorRevision++; updateCounts(); });
   listen(form.elements.music, 'change', () => { music.stop(); updateMusic(); });
+  for (const box of form.querySelectorAll('[data-photo-editor]')) {
+    const i = Number(box.dataset.photoEditor);
+    listen(box.querySelector('input'), 'change', async event => {
+      const file = event.target.files?.[0]; if (!file) return;
+      const revision = ++photoRevisions[i]; editorRevision++; pendingPhotos.add(i);
+      box.querySelector('[data-photo-status]').textContent = 'Making the small photo...';
+      try {
+        const photo = await readPhoto(file);
+        if (revision !== photoRevisions[i] || !$('editor-dialog').open) return;
+        draftPhotos[i] = photo; editorRevision++; updatePhotoEditor(i); $('editor-error').textContent = '';
+      } catch (error) {
+        if (revision === photoRevisions[i]) { $('editor-error').textContent = error.message; updatePhotoEditor(i); }
+      } finally { if (revision === photoRevisions[i]) pendingPhotos.delete(i); }
+    });
+    listen(box.querySelector('select'), 'change', event => { if (draftPhotos[i]) { draftPhotos[i].shape = event.target.value; editorRevision++; } });
+    listen(box.querySelector('button'), 'click', () => { photoRevisions[i]++; pendingPhotos.delete(i); draftPhotos[i] = null; editorRevision++; updatePhotoEditor(i); });
+  }
   listen($('preview-music'), 'click', () => playMusic(Number(form.elements.music.value)));
   listen($('play-music'), 'click', () => playMusic(core.card.music));
   listen(form, 'submit', async event => {
@@ -974,15 +1134,16 @@ async function start() {
         $('editor-error').textContent = 'Your draft changed. Preview again to save your latest words.';
         return;
       }
-      music.stop(); core.setCard(card); fillLetter(card); updateMusic();
+      music.stop(); core.setCard(card); currentShare = ''; $('share-url').value = ''; fillLetter(card); updateMusic();
       history.replaceState(null, '', pending.url);
       $('editor-dialog').close(); requestPaint();
-      report('Your card is ready. Share it with someone lovely.');
+      report(card.photos ? 'Your photo card is ready to preview. Press Share this card to save it and get a short link.' : 'Your card is ready. Share it with someone lovely.');
     } catch (error) { $('editor-error').textContent = error.message; }
   });
   for (const button of document.querySelectorAll('[data-close]')) listen(button, 'click', () => $(button.dataset.close).close());
   for (const dialog of document.querySelectorAll('dialog')) listen(dialog, 'close', () => {
-    if (dialog.id === 'editor-dialog') { music.stop(); updateMusic(); }
+    if (dialog.id === 'editor-dialog') { music.stop(); updateMusic(); for (let i = 0; i < 3; i++) photoRevisions[i]++; pendingPhotos.clear(); }
+    if (dialog.id === 'gift-dialog') photoView.setPhoto(null);
     const opener = dialogOpeners.get(dialog.id);
     if (opener?.isConnected) opener.focus({ preventScroll: true });
     dialogOpeners.delete(dialog.id);
@@ -994,15 +1155,17 @@ async function start() {
   listen($('simple-view'), 'click', () => switchRenderer(true));
   listen($('share-card'), 'click', async () => {
     try {
-      const pending = await prepareURL(core.card);
+      report('Saving your card...');
+      const pending = await prepareURL(core.card, true);
       if (!currentRequest(pending)) return;
       history.replaceState(null, '', pending.url);
       currentShare = pending.url;
       $('share-url').value = currentShare;
-      $('share-result').textContent = '';
+      $('share-result').textContent = pending.hosted ? 'Saved. Your short link is ready.' : 'The card service is unavailable. This longer link contains your messages and still works.';
       $('copy-link').textContent = 'Copy the link ↗';
       $('send-card').hidden = typeof navigator.share !== 'function';
       showDialog('share-dialog', $('share-card'));
+      report(pending.hosted ? 'Your card is saved. Send the short link.' : 'Your card link is ready.');
     } catch (error) { report(error.message, true); }
   });
   listen($('copy-link'), 'click', async () => {
@@ -1048,7 +1211,8 @@ async function start() {
     music.stop(); cancelAnimationFrame(raf); raf = 0;
     if (!event.persisted) {
       cardRequest++;
-      stopped = true; events.abort(); canvasEvents?.abort(); renderer.destroy(); core.close(); music.close();
+      cancelCardWork();
+      stopped = true; events.abort(); canvasEvents?.abort(); renderer.destroy(); core.close(); music.close(); photoView.destroy();
     }
   });
   listen(window, 'pageshow', event => { if (event.persisted) requestPaint(); });
@@ -1057,7 +1221,17 @@ async function start() {
     snapshot: () => ({ ...core.snapshot(), card: core.card, renderer: renderer.kind, errors: [...renderer.validationErrors], diagnostics: [...renderer.diagnostics], music: music.snapshot(), memoryBytes: core.memoryBytes }),
     giftPoint: i => { const box = renderer.canvas.getBoundingClientRect(); return core.giftPoint(i, box.width, box.height); },
   });
+  appReady = true;
+  if (freshRequested) { freshRequested = false; makeYourOwn(); }
 }
+
+listen($('new-card'), 'click', () => {
+  if (appReady) { makeYourOwn(); return; }
+  freshRequested = true; cardRequest++; cancelCardWork();
+  const url = new URL(location.href); url.hash = ''; url.search = '';
+  history.replaceState(null, '', url);
+  report('Starting a fresh Christmas card...');
+});
 
 listen($('skip-card'), 'click', event => {
   event.preventDefault();
@@ -1093,8 +1267,8 @@ start().catch(error => {
   <meta property="og:image" content="https://rahuldave.com/christmas2026/preview.png">
   <title>A little Christmas · 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=1.1.1">
-  <script type="module" src="app.js?v=1.1.1"></script>
+  <link rel="stylesheet" href="style.css?v=1.2.0">
+  <script type="module" src="app.js?v=1.2.0"></script>
 </head>
 <body>
   <button type="button" class="skip-link" id="skip-card">Skip to the Christmas card</button>
@@ -1175,8 +1349,27 @@ start().catch(error => {
           <label>Your Christmas greeting<textarea name="greeting" rows="3" maxlength="560" aria-describedby="greeting-count"></textarea><small id="greeting-count" class="count" data-count="greeting">0 / 280</small></label>
           <fieldset class="message-fields"><legend>Inside the presents</legend>
             <label><span class="field-title"><span class="field-dot red-dot"></span>A memory</span><textarea name="memory" rows="2" maxlength="480" placeholder="A moment from this year..." aria-label="A memory" aria-describedby="memory-count"></textarea><small id="memory-count" class="count" data-count="memory">0 / 240</small></label>
+            <div class="photo-editor" data-photo-editor="0">
+              <label>Photo for the memory<input type="file" accept="image/*" aria-label="Photo for the memory"></label>
+              <canvas width="128" height="128" hidden role="img" aria-label="The memory photo after resizing to 128 by 128 pixels"></canvas>
+              <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Memory photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Remove photo</button></div>
+              <small data-photo-status aria-live="polite">Optional. Your original stays on your device.</small>
+            </div>
             <label><span class="field-title"><span class="field-dot gold-dot"></span>A thank-you</span><textarea name="thanks" rows="2" maxlength="480" placeholder="Something you are grateful for..." aria-label="A thank-you" aria-describedby="thanks-count"></textarea><small id="thanks-count" class="count" data-count="thanks">0 / 240</small></label>
+            <div class="photo-editor" data-photo-editor="1">
+              <label>Photo for the thank-you<input type="file" accept="image/*" aria-label="Photo for the thank-you"></label>
+              <canvas width="128" height="128" hidden role="img" aria-label="The thank-you photo after resizing to 128 by 128 pixels"></canvas>
+              <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Thank-you photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Remove photo</button></div>
+              <small data-photo-status aria-live="polite">Optional. Your original stays on your device.</small>
+            </div>
             <label><span class="field-title"><span class="field-dot green-dot"></span>A wish</span><textarea name="wish" rows="2" maxlength="480" placeholder="A hope for their next year..." aria-label="A wish" aria-describedby="wish-count"></textarea><small id="wish-count" class="count" data-count="wish">0 / 240</small></label>
+            <div class="photo-editor" data-photo-editor="2">
+              <label>Photo for the wish<input type="file" accept="image/*" aria-label="Photo for the wish"></label>
+              <canvas width="128" height="128" hidden role="img" aria-label="The wish photo after resizing to 128 by 128 pixels"></canvas>
+              <div class="photo-editor-actions"><label>Photo shape<select disabled aria-label="Wish photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><button type="button" class="button button-paper" disabled>Remove photo</button></div>
+              <small data-photo-status aria-live="polite">Optional. Your original stays on your device.</small>
+            </div>
+            <p class="photo-note">Photos become square 128 × 128 pictures in four gray shades. Check the crop above. They upload only when you press Share this card. Share before closing the page to keep them.</p>
           </fieldset>
         </div>
         <aside class="editor-settings">
@@ -1195,7 +1388,7 @@ start().catch(error => {
           </fieldset>
           <label class="snow-setting">A little snow, or a lot?<input type="range" name="snow" min="0" max="100" step="1"><span class="range-labels"><small>A LITTLE</small><small>A FLURRY</small></span></label>
           <label class="check-label"><input name="lights" type="checkbox"><span>Keep the lights on</span></label>
-          <p class="sharing-note">Your words travel in the link. Anyone with the link can read them. The card does not need an account.</p>
+          <p class="sharing-note">Share saves a copy of your card and small photos, then gives you a short link. Anyone with the link can open it. No account is needed.</p>
         </aside>
       </div>
       <p id="editor-error" class="form-error" role="alert"></p>
@@ -1207,13 +1400,17 @@ start().catch(error => {
     <button type="button" class="close-button" data-close="gift-dialog" aria-label="Close the present">×</button>
     <div class="gift-decoration" aria-hidden="true">✧</div><p class="eyebrow">A LITTLE SOMETHING, JUST FOR YOU</p>
     <h2 id="gift-title">A memory</h2><p id="gift-message"></p>
+    <section id="gift-photo" class="gift-photo" hidden aria-label="Photo inside this present">
+      <canvas width="384" height="320" role="img" aria-label="The gift photo in a shape you can turn. Drag sideways, or use the Turn slider."></canvas>
+      <div class="photo-view-controls"><label>Shape<select aria-label="View photo shape"><option value="relief">Raised postcard</option><option value="bubble">Photo bubble</option><option value="swirl">Pixel swirl</option></select></label><label>Turn<input type="range" min="-180" max="180" value="-14" aria-label="Turn the gift photo"></label></div>
+    </section>
     <button type="button" class="button button-paper" data-close="gift-dialog">Back to the globe</button>
   </dialog>
 
   <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-title">
     <button type="button" class="close-button" data-close="share-dialog" aria-label="Close sharing">×</button>
     <p class="eyebrow">GOOD THINGS ARE MEANT TO TRAVEL</p><h2 id="share-title">Send a little Christmas.</h2>
-    <p>Their greeting, presents, and winter scene are all in this link.</p>
+    <p>This link opens their greeting, presents, photos, and winter scene.</p>
     <label class="share-label" for="share-url">Your card link</label><input id="share-url" readonly spellcheck="false">
     <div class="share-actions"><button type="button" class="button button-dark" id="copy-link">Copy the link <span aria-hidden="true">↗</span></button><button type="button" class="button button-paper" id="send-card" hidden>Send card</button></div>
     <p class="share-result" id="share-result" role="status" aria-live="polite"></p>
@@ -1393,6 +1590,23 @@ input[type='range'] { width: 100%; margin: 18px 0 8px; accent-color: #58705b; cu
 .music-controls a { color: inherit; text-underline-offset: 4px; }
 .editor-settings select { width: 100%; margin: 10px 0 14px; padding: 10px; background: #faf7ee; border: 1px solid #b9b3a3; color: #273b36; font: inherit; }
 .music-hint { font-size: 12px; line-height: 1.5; color: #5a675e; }
+/* The original photo is resized locally. Only the tiny copy travels with a card. */
+.photo-editor { display:grid; gap:.65rem; padding:1rem; background:#ece5d6; border-radius:.55rem; min-width:0; }
+.photo-editor canvas { width:128px; height:128px; image-rendering:pixelated; border-radius:.25rem; }
+.photo-editor input[type=file] { max-width:100%; font-size:14px; padding:.5rem; }
+.photo-editor-actions { display:flex; flex-wrap:wrap; align-items:end; gap:.7rem; }
+.photo-editor-actions label { flex:1 1 160px; min-width:0; }
+.photo-editor-actions button { padding:.65rem .8rem; }
+.photo-editor small, .photo-note { color:#50584c; font-size:.8rem; line-height:1.55; }
+.photo-note { margin:.4rem 0; }
+.gift-photo { margin:1.2rem 0; width:100%; }
+.gift-photo canvas { display:block; width:100%; height:300px; border-radius:.6rem; touch-action:pan-y; cursor:grab; }
+.photo-view-controls { display:flex; flex-wrap:wrap; gap:1rem; text-align:left; margin-top:.8rem; }
+.photo-view-controls label { display:grid; gap:.4rem; flex:1 1 140px; min-width:0; font-size:.8rem; }
+.photo-view-controls select { width:100%; padding:.6rem; border:1px solid #bdb198; border-radius:.3rem; background:#f8f3e8; color:#243b2d; font:inherit; }
+.photo-view-controls input { width:100%; accent-color:#326446; min-height:32px; }
+[hidden] { display:none !important; }
+@media (max-width:440px) { .gift-photo canvas { height:250px; } .photo-editor-actions button { width:100%; } }
 ```
 <!-- END SOURCE: web/style.css -->
 
