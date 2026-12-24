@@ -911,7 +911,8 @@ try {
 
     if (!flags.has('--chromium-only')) {
       for (const [name, engine] of [['firefox', firefox], ['webkit', webkit]]) {
-        browser = await engine.launch({ headless: true });
+        browser = await engine.launch({ headless: !(name === 'firefox' && process.platform === 'linux' && process.env.DISPLAY),
+          ...(name === 'firefox' && process.platform === 'linux' ? { firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false } } : {}) });
         const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, reducedMotion: 'reduce' });
         page.on('pageerror', error => errors.push(`${name}: ${error.message}`));
         await ready(page, base + new URL(link).hash);
@@ -999,6 +1000,11 @@ async function compareReference(page, base, name) {
       gl.readPixels(0, 0, 8, 8, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
       const flipped = [];
       for (let y = 7; y >= 0; y--) flipped.push(...bytes.slice(y * 32, (y + 1) * 32));
+      const image = await renderer.capture(0);
+      const target = document.createElement('canvas'); target.width = 8; target.height = 8;
+      const ctx = target.getContext('2d'); ctx.drawImage(image, 0, 0); image.close();
+      const captured = ctx.getImageData(0, 0, 8, 8).data;
+      if (flipped.some((value, i) => value !== captured[i])) throw Error('WebGL image capture differs from its rendered pixels.');
       return flipped;
     } finally { renderer.destroy(); core.close(); }
   }, base);
@@ -1123,7 +1129,8 @@ try {
       ...(existsSync(chrome) ? { executablePath: chrome } : { channel: 'chromium' }),
       args: process.platform === 'linux' ? ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader', '--use-vulkan=swiftshader', '--enable-features=Vulkan', '--disable-vulkan-surface'] : [],
     } : {};
-    browser = await engine.launch({ headless: true, ...options });
+    browser = await engine.launch({ headless: !(name === 'firefox' && process.platform === 'linux' && process.env.DISPLAY), ...options,
+      ...(name === 'firefox' && process.platform === 'linux' ? { firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false } } : {}) });
     try {
     const context = await browser.newContext({ reducedMotion: 'reduce',
       ...(name === 'webkit' ? { ...devices['iPhone 11'], deviceScaleFactor: 2 } : { viewport: { width: 1000, height: 1000 } }) });
@@ -1141,7 +1148,7 @@ try {
     assert.deepEqual(await page.evaluate(() => christmasApp.snapshot().card), card);
     const initial = await page.evaluate(() => christmasApp.snapshot());
     const engineResult = { engine: name, version: browser.version(), renderer: initial.renderer,
-      graphics: name === 'chromium' && process.platform === 'linux' ? 'SwiftShader (software)' : 'browser default',
+      graphics: process.platform === 'linux' ? (name === 'chromium' ? 'SwiftShader (software)' : 'Mesa software; virtual display for Firefox') : 'browser default',
       diagnostics: initial.diagnostics, music: false,
       device: name === 'webkit' ? 'iPhone 11 browser emulation; no physical phone' : 'desktop' };
     report.engines.push(engineResult);
@@ -1153,6 +1160,17 @@ try {
     assert.equal(await page.locator('#gift-message').innerText(), card.memory);
     await page.getByRole('button', { name: 'Back to the globe' }).click();
     await musicChecks(page, name, base);
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 20000 }),
+      page.locator('#save-picture').click(),
+    ]);
+    const picture = join(root, 'build/compatible-' + name + '-card.png');
+    await download.saveAs(picture);
+    const png = readFileSync(picture);
+    check(png.subarray(1, 4).toString() === 'PNG' && png.readUInt32BE(16) === 1200 && png.length > 30000,
+      name + ' downloads a complete PNG from the compatible 3D scene');
+    check((await page.evaluate(() => christmasApp.snapshot().renderer)) === 'webgl',
+      name + ' keeps the same 3D renderer after picture export');
     if (name === 'chromium') {
       const clean = await context.newPage();
       await ready(clean, base + hash); await compareScenes(clean, base); await clean.close();
@@ -1238,6 +1256,8 @@ run('node', ['tools/check-links.mjs'], root);
 <!-- END SOURCE: tools/verify.mjs -->
 
 ## Know the scope of a result
+
+Linux CI renders the scene on the CPU. Chromium uses SwiftShader, and Firefox opens a window on a temporary virtual display with Mesa. These test settings do not change the published app or the visitor's browser settings.
 
 The local browser checks use Chrome on the Mac plus Playwright's Firefox and WebKit engines. The touch check uses a phone-sized browser context. The compatibility suite also uses WebKit with iPhone 11 emulation. No physical iPhone was connected for these runs. Browser emulation does not test that phone's graphics driver or speaker.
 

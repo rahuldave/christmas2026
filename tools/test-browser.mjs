@@ -404,7 +404,8 @@ try {
 
     if (!flags.has('--chromium-only')) {
       for (const [name, engine] of [['firefox', firefox], ['webkit', webkit]]) {
-        browser = await engine.launch({ headless: true });
+        browser = await engine.launch({ headless: !(name === 'firefox' && process.platform === 'linux' && process.env.DISPLAY),
+          ...(name === 'firefox' && process.platform === 'linux' ? { firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false } } : {}) });
         const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, reducedMotion: 'reduce' });
         page.on('pageerror', error => errors.push(`${name}: ${error.message}`));
         await ready(page, base + new URL(link).hash);

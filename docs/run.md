@@ -99,6 +99,16 @@ npx playwright install chromium firefox webkit
 npm run verify
 ```
 
+On a Linux server, install the browser libraries and a virtual display. The virtual display supplies a screen in software, so tests can run without a physical monitor.
+
+```sh
+sudo apt-get install -y libgl1-mesa-dri xvfb xauth
+npx playwright install --with-deps --no-shell chromium firefox webkit
+LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a --server-args="-screen 0 1920x1600x24" npm run verify
+```
+
+The Linux tests use the CPU for graphics. Firefox opens a browser window on the virtual display to test WebGL 2. The virtual display closes when the command ends.
+
 Playwright is the tool that drives real browser engines in the tests. The browser tests start a temporary local server and close it when they finish, including after a failure.
 
 To reproduce the verified Mac run, install [Google Chrome](https://www.google.com/chrome/). The test runner prefers Chrome at its standard Mac path and otherwise uses Playwright's Chromium. `BROWSER_EXECUTABLE` can select another compatible Chromium executable. The Mac browser checks require the real WebGPU drawing path.

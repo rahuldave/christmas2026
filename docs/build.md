@@ -475,6 +475,7 @@ jobs:
       BLOOD_CC: /usr/bin/clang-20
       BLOOD_WASM_LD: /usr/bin/wasm-ld-20
       BLOOD_NO_VERDICT_CACHE: "1"
+      LIBGL_ALWAYS_SOFTWARE: "1"
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.2.0
@@ -494,7 +495,7 @@ jobs:
         run: |
           curl -fsSL https://apt.llvm.org/llvm.sh -o /tmp/install-llvm.sh
           sudo bash /tmp/install-llvm.sh 20
-          sudo apt-get install -y mesa-vulkan-drivers
+          sudo apt-get install -y mesa-vulkan-drivers libgl1-mesa-dri xvfb xauth
       - name: Install Blood 0.0.19
         run: |
           curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o /tmp/install-blood.sh
@@ -505,7 +506,7 @@ jobs:
         timeout-minutes: 8
         run: npx playwright install --with-deps --no-shell chromium firefox webkit
       - name: Verify Blood, shaders, Wasm, browsers, guide and links
-        run: npm run verify
+        run: xvfb-run -a --server-args="-screen 0 1920x1600x24" npm run verify
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
